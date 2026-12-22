@@ -113,6 +113,24 @@ CREATE TABLE tcs_revisions (
 
 > **Scope assumption, flagged for verification rather than guessed at:** `revision_number` is scoped `UNIQUE (project_id, revision_number)` — i.e., one project has a single evolving TCS series (re-importing the workbook produces revision 2, 3, ...), not multiple independently-numbered TCS "identities" within one project. This matches Domain Model Sec 4.4's description of a TCS Revision as "one imported/normalized version of **a** TCS" (singular, per project) and Sec 4.4's "the source workbook is not silently overwritten" framing, which implies one ongoing workbook per project rather than several. If a project is ever expected to import multiple *distinct* TCS documents independently (not just successive corrected versions of the same one), this table would need an additional `tcs_identity_id` grouping column before implementation — worth a quick confirmation against actual usage before this table is built, since it's cheap to fix now and awkward to fix after data exists.
 
+-- Normalized rows imported from the source .xlsx workbook (SRS FR-005/FR-006).
+-- Immutable once created as part of its parent tcs_revision.
+CREATE TABLE tcs_items (
+    id                  TEXT PRIMARY KEY,
+    tcs_revision_id     TEXT NOT NULL REFERENCES tcs_revisions(id),
+    source_row_number   INTEGER NOT NULL,
+    tcs_key             TEXT NOT NULL,
+    requirement_refs    TEXT,               -- JSON array or delimited string
+    title               TEXT NOT NULL,
+    description         TEXT,
+    scenario            TEXT,
+    inputs              TEXT,
+    expected_result     TEXT,
+    observed_result     TEXT,
+    raw_row_json        TEXT,               -- JSON snapshot of original workbook row
+    UNIQUE (tcs_revision_id, tcs_key)
+);
+
 -- Immutable once created (Domain Model Sec 4.5 "Immutability" note).
 -- No UPDATE statements should ever target title/objective/preconditions/
 -- expected_result on an existing row after initial INSERT; enforce this
@@ -121,6 +139,7 @@ CREATE TABLE tcs_revisions (
 CREATE TABLE atc_revisions (
     id                  TEXT PRIMARY KEY,
     tcs_revision_id     TEXT NOT NULL REFERENCES tcs_revisions(id),
+    source_tcs_item_id  TEXT REFERENCES tcs_items(id),   -- nullable provenance link (FR-012)
     atc_key             TEXT NOT NULL,
     revision_number     INTEGER NOT NULL,
     title               TEXT NOT NULL,
@@ -132,6 +151,20 @@ CREATE TABLE atc_revisions (
     created_by          TEXT NOT NULL,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tcs_revision_id, atc_key, revision_number)
+);
+
+-- Ordered, technology-independent steps belonging to an immutable ATC revision.
+CREATE TABLE atc_steps (
+    id                  TEXT PRIMARY KEY,
+    atc_revision_id     TEXT NOT NULL REFERENCES atc_revisions(id),
+    step_sequence       INTEGER NOT NULL,
+    action_type         TEXT NOT NULL,      -- canonical ActionType vocabulary
+    target_reference    TEXT,               -- logical_object_key; NULL for non-object steps (e.g. WAIT)
+    parameters          TEXT,               -- JSON, application-validated
+    expected_result     TEXT,
+    timeout_ms          INTEGER CHECK (timeout_ms IS NULL OR timeout_ms > 0),
+    description         TEXT,
+    UNIQUE (atc_revision_id, step_sequence)
 );
 
 -- parameters may contain credential-like values — Domain Model Sec 4.6
@@ -170,9 +203,12 @@ CREATE TABLE application_versions (
     version             TEXT NOT NULL,
     build_number        TEXT,
     artifact_hash       TEXT,
-    notes               TEXT,
-    UNIQUE (application_id, version, build_number)
+    notes               TEXT
 );
+-- Using COALESCE so two rows with NULL build_number are treated as duplicates
+-- (portable across both PostgreSQL and SQLite).
+CREATE UNIQUE INDEX uq_application_versions_identity
+    ON application_versions (application_id, version, COALESCE(build_number, ''));
 
 CREATE TABLE modules (
     id                  TEXT PRIMARY KEY,
@@ -191,9 +227,10 @@ CREATE TABLE module_versions (
     version             TEXT NOT NULL,
     build_number        TEXT,
     artifact_hash       TEXT,
-    notes               TEXT,
-    UNIQUE (module_id, version, build_number)
+    notes               TEXT
 );
+CREATE UNIQUE INDEX uq_module_versions_identity
+    ON module_versions (module_id, version, COALESCE(build_number, ''));
 
 CREATE TABLE targets (
     id                  TEXT PRIMARY KEY,
@@ -290,9 +327,14 @@ CREATE TABLE test_runs (
                                  'PASS','FAIL','BLOCKED','PARTIAL','NOT_EVALUATED')),
     adapter_type        TEXT NOT NULL
                              CHECK (adapter_type IN ('WINDOWS','EMBEDDED_LINUX_QT')),
+    failure_continuation_policy TEXT NOT NULL DEFAULT 'STOP'
+                             CHECK (failure_continuation_policy IN ('CONTINUE','STOP')),
     created_by          TEXT NOT NULL,
     started_at          TIMESTAMPTZ,
     completed_at        TIMESTAMPTZ,
+    pause_requested_at  TIMESTAMPTZ,
+    pause_effective_at  TIMESTAMPTZ,
+    archived_at         TIMESTAMPTZ,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (project_id, run_number),
 
@@ -390,7 +432,8 @@ CREATE TABLE test_run_mapping_resolutions (
                                CHECK (resolved_confidence IN ('MANUAL_CONFIRMED','REJECTED')),
     resolved_by             TEXT NOT NULL,
     resolved_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
-    resolution_reason       TEXT
+    resolution_reason       TEXT,
+    UNIQUE (test_run_id, mapping_revision_id)
 );
 ```
 
@@ -471,6 +514,7 @@ CREATE TABLE failures (
     code                   TEXT,
     message                 TEXT NOT NULL,
     technical_details        TEXT,
+    external_defect_ref      TEXT,      -- optional external tracker ref (e.g. Mantis ID; no integration)
     resolved                BOOLEAN NOT NULL DEFAULT false,
     resolution_notes         TEXT,
 
@@ -505,23 +549,30 @@ CREATE TABLE evidence (
 
 Two State Machine invariants need a child-row lookup, which a single-table `CHECK` constraint cannot express. Both are safety-critical enough to enforce at the database level rather than leave to application discipline alone.
 
-**Trigger 1 — rejects an Attempt transition to `PASS` unless at least one actually-*executed* Step Result exists at the moment of that transition (State Machine I-10).**
+**Trigger 1 — rejects an Attempt transition to `PASS` unless at least one `PASS` Step Result exists and zero `FAIL`/`BLOCKED`/`STOPPED`/`INTERRUPTED` Step Results exist at the moment of that transition (State Machine I-10).**
 
 ```sql
 CREATE OR REPLACE FUNCTION enforce_pass_requires_step() RETURNS TRIGGER AS $$
 BEGIN
-    IF NEW.status = 'PASS' AND NOT EXISTS (
-        SELECT 1 FROM step_results
-        WHERE attempt_id = NEW.id
-          -- Explicit allow-list, not "<> NOT_EXECUTED": a future new
-          -- Step Result state (e.g. a hypothetical SKIPPED) should not
-          -- silently count as "executed" just by omission from an
-          -- exclusion list.
-          AND result_state IN ('PASS','FAIL','BLOCKED','STOPPED','INTERRUPTED')
-    ) THEN
-        RAISE EXCEPTION
-            'execution_attempts.id=% cannot be PASS with zero executed Step Results (State Machine I-10)',
-            NEW.id;
+    IF NEW.status = 'PASS' THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM step_results
+            WHERE attempt_id = NEW.id
+              AND result_state = 'PASS'
+        ) THEN
+            RAISE EXCEPTION
+                'execution_attempts.id=% cannot be PASS with zero PASS Step Results (State Machine I-10)',
+                NEW.id;
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM step_results
+            WHERE attempt_id = NEW.id
+              AND result_state IN ('FAIL','BLOCKED','STOPPED','INTERRUPTED')
+        ) THEN
+            RAISE EXCEPTION
+                'execution_attempts.id=% cannot be PASS while any Step Result is FAIL/BLOCKED/STOPPED/INTERRUPTED (State Machine I-10)',
+                NEW.id;
+        END IF;
     END IF;
     RETURN NEW;
 END;
@@ -651,7 +702,9 @@ CREATE INDEX idx_audit_events_project         ON audit_events(project_id);
 CREATE INDEX idx_backup_records_project       ON backup_records(project_id);
 
 -- TCS/ATC revision lineage
+CREATE INDEX idx_tcs_items_tcs                ON tcs_items(tcs_revision_id);
 CREATE INDEX idx_atc_revisions_tcs            ON atc_revisions(tcs_revision_id);
+CREATE INDEX idx_atc_steps_atc                ON atc_steps(atc_revision_id);
 CREATE INDEX idx_atc_datasets_atc             ON atc_datasets(atc_revision_id);
 
 -- test_run_id across execution-related tables
@@ -693,6 +746,7 @@ If SQLite is the chosen engine (likely, given V1's local-only deployment, Archit
 - Replace the two `plpgsql` triggers in Sec 11.1 with SQLite's `CREATE TRIGGER ... BEFORE INSERT/UPDATE ON ... WHEN <condition> BEGIN SELECT RAISE(ABORT, '<message>') WHERE EXISTS (...); END;` syntax — same rejection logic, different trigger dialect.
 - `BOOLEAN` becomes `INTEGER` (0/1) by convention — SQLite has no native boolean type, though it accepts the keyword loosely.
 - All `CHECK` constraints used here are supported as-is by SQLite. `RAISE EXCEPTION` becomes `RAISE(ABORT, ...)` inside triggers.
+- `PRAGMA foreign_keys = ON;` is **per-connection** in SQLite (not persisted in the DB file) and must be executed every time a connection is opened. Enable `PRAGMA journal_mode = WAL;` at database initialization for safe UI/execution-thread concurrency.
 
 ## 15. What This Document Does Not Do
 

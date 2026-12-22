@@ -8,4 +8,11 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Tcs.Core\Tcs.Core.csproj" />
+    <ProjectReference Include="..\Tcs.Application\Tcs.Application.csproj" />
+    <ProjectReference Include="..\Tcs.Adapters.Abstractions\Tcs.Adapters.Abstractions.csproj" />
+    <ProjectReference Include="..\Tcs.Infrastructure\Tcs.Infrastructure.csproj" />
+  </ItemGroup>
+
 </Project>

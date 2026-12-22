@@ -29,7 +29,7 @@ Both implement the identical interface defined below. Adapter-specific behavior 
 
 ## 4. Adapter Lifecycle
 
-Implements SRS FR-060–065 (Already Running / Manual / Automatic preparation modes) and Domain Model Sec 4.14 (Test Configuration's `adapter_type`).
+Implements SRS `FR-030–033` / Sec 10 (Already Running / Manual / Automatic preparation modes) and Domain Model Sec 4.14 (Test Configuration's `adapter_type`).
 
 ```
 Connect(target_connection_info)
@@ -49,7 +49,7 @@ Disconnect()
 
 ### 4.1 `Connect(connectionInfo) → ConnectResult`
 
-Establishes the adapter's link to the target (a Windows process handle, or a network/serial connection to an embedded board). Must be idempotent — calling `Connect` on an already-connected adapter returns the existing connection's status rather than erroring.
+Establishes the adapter's link to the target (a Windows process handle, or a network/serial connection to an embedded board). Must be idempotent — calling `Connect` on an already-connected adapter returns the existing connection's status rather than erroring. The canonical `TargetReconnect` capability listed in Architecture Sec 4.10 / SRS Sec 16 maps to invoking `Connect` again after a communication loss (optionally following `Disconnect`).
 
 ```
 ConnectResult {
@@ -61,7 +61,7 @@ ConnectResult {
 
 ### 4.2 `GetCapabilities() → CapabilitySet`
 
-Declares what this adapter instance can actually do right now — used by pre-execution validation (State Machine Sec 7: "required target/adapter is unreachable" is one blocking finding this call helps answer) and by the Windows/Embedded action-vocabulary tables (SRS Sec 9/10).
+Declares what this adapter instance can actually do right now — used by pre-execution validation (State Machine Sec 7: "required target/adapter is unreachable" is one blocking finding this call helps answer) and by the Windows/Embedded action-vocabulary tables (SRS Sec 8/16).
 
 ```
 CapabilitySet {
@@ -74,11 +74,11 @@ CapabilitySet {
 
 ### 4.3 `PrepareApplication(mode, applicationInfo) → PrepareResult`
 
-`mode` is one of `ALREADY_RUNNING`, `MANUAL`, `AUTOMATIC` (SRS FR-060–065). Behavior per mode:
+`mode` is one of `ALREADY_RUNNING`, `MANUAL`, `AUTOMATIC` (SRS Sec 10). Behavior per mode:
 
-- **`ALREADY_RUNNING`** — adapter verifies the target application/process is already up and reachable; never launches or modifies it. This is the only mode valid for `EMBEDDED_LINUX_QT` in V1 (State Machine's embedded-target constraint, carried from SRS Sec 5.2/10).
-- **`MANUAL`** — adapter waits for the engineer to confirm the application is ready (a UI-level prompt orchestrated by the core engine, not the adapter itself); the adapter's role is limited to verifying reachability once signaled.
-- **`AUTOMATIC`** — Windows-only in V1: adapter is permitted to launch the target application itself, given `applicationInfo` (executable path, arguments).
+- **`ALREADY_RUNNING`** — adapter verifies the target application/process is already up and reachable; never launches or modifies it. Valid for both `WINDOWS` and `EMBEDDED_LINUX_QT` in V1.
+- **`MANUAL`** — adapter waits for the engineer to confirm the application is ready (a UI-level prompt orchestrated by the core engine, not the adapter itself); the adapter's role is limited to verifying reachability once signaled. Valid for both `WINDOWS` and `EMBEDDED_LINUX_QT` in V1 (SRS Sec 10, Architecture Sec 4.12).
+- **`AUTOMATIC`** — Windows-only in V1: adapter is permitted to launch the target application itself, given `applicationInfo` (executable path, arguments). Embedded remote launch is out of scope for V1.
 
 ```
 PrepareResult {

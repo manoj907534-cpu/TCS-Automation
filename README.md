@@ -20,13 +20,14 @@ An extensible V&V test automation framework intended to automate structured Test
 
 ## Documentation
 
-- `docs/requirements/SRS.md` — Software Requirements Specification
-- `docs/architecture/` — Software/system architecture documents
-- `docs/planning/` — Development plans and milestones
+- `docs/requirements/SRS.md` — Software Requirements Specification (v1.2)
+- `docs/architecture/` — System architecture, domain model, SQL schema, state machine, and adapter contract
+- `docs/implementation/` — Technology stack, milestones, and module checklists
 - `docs/change-management/` — Revision and change history
 
 ## Current Baseline
 
-**SRS Rev 0.1 — Draft for discussion**
+- **Requirements & Design:** SRS v1.2, System Architecture v0.2, Domain Model v0.3, Test Run State Machine v0.4, SQL Schema v0.1, Adapter Interface Contract v0.1
+- **Implementation:** Technology Stack v0.1, Implementation Milestones v0.1, Checklists v0.1 (M0 setup and M1.1 SQLite foundation in progress)
 
-This project is being developed iteratively. Requirements and architecture are reviewed and revised before implementation baselines are established.
+This project is being developed milestone-by-milestone against documented baselines.

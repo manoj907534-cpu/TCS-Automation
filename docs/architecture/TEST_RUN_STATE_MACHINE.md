@@ -137,7 +137,7 @@ Outcome is computed once, when the Test Run reaches a terminal State, and never 
 | `NOT_EXECUTED` | Selected for this run but never started. |
 | `EXECUTING` | Actively running steps. |
 | `PASS` | All steps passed. |
-| `FAIL` | At least one step genuinely failed the expected result — a real product defect, with no step `BLOCKED`. |
+| `FAIL` | At least one step genuinely failed the expected result — a real product defect (takes precedence over `BLOCKED` per I-10). |
 | `BLOCKED` | Valid verification could not be completed — either before execution began (unresolved mapping) or during it (mapping/communication/configuration/automation/environment failure) — not a product defect. |
 | `STOPPED` | Was `EXECUTING` when the engineer deliberately stopped the parent Test Run. |
 | `INTERRUPTED` | Was `EXECUTING` when the parent Test Run was unexpectedly interrupted. |

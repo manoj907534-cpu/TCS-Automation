@@ -437,25 +437,25 @@ The following table provides high-level architecture coverage. Detailed verifica
 
 | Architecture Area | Primary SRS Coverage |
 |---|---|
-| Presentation/UI | FR-001–003, FR-021, FR-050–054, FR-080–084, FR-100–106, FR-150–153 |
-| Project Manager | FR-001–003, FR-013, FR-160–162 |
-| TCS Import & Validation | FR-010–015 |
-| ATC Manager | FR-020–026 |
-| Mapping Manager | FR-040–048 |
-| Test Configuration Manager | FR-070–074 |
-| Test Run Manager | FR-050–054, FR-080–084, FR-100–106 |
-| Validation Engine | FR-090–095 |
-| Execution Orchestrator | FR-030–032, FR-100–106, FR-110–112 |
-| Adapter API | FR-030–032, FR-050–054 |
-| Windows Adapter | FR-060–063 |
-| Embedded Qt Adapter | FR-064–065, FR-130–133 |
-| Result/History Manager | FR-100–112 |
-| Evidence Manager | FR-120–125 |
-| Audit Manager | FR-140–142 |
-| Report Manager | FR-150–153 |
-| Data Layer | FR-160–162, NFR-002, NFR-007, NFR-011–014 |
+| Presentation/UI | FR-001–006, FR-011, FR-050–054, FR-060–066, FR-080–084, FR-090–091 |
+| Project Manager | FR-002–003, FR-050, FR-090–092 |
+| TCS Import & Validation | FR-001–006 |
+| ATC Manager | FR-010–015 |
+| Mapping Manager | FR-020–028 |
+| Test Configuration Manager | SRS Sec 11 (Configuration & Version Traceability) |
+| Test Run Manager | FR-030–031, FR-050–054, FR-060–066 |
+| Validation Engine | FR-033, SRS Sec 13 (Pre-Execution Validation) |
+| Execution Orchestrator | FR-030–033, FR-060–066 |
+| Adapter API | FR-030–033, SRS Sec 8 |
+| Windows Adapter | SRS Sec 10 (Windows) |
+| Embedded Qt Adapter | SRS Sec 10 (Embedded Linux / Qt), SRS Sec 16 |
+| Result/History Manager | FR-015, FR-052–054, FR-062–066, FR-070–071 |
+| Evidence Manager | FR-072–073 |
+| Audit Manager | FR-074–076 |
+| Report Manager | FR-080–084 |
+| Data Layer | FR-090–092, NFR-002, NFR-007, NFR-011–014 |
 | Security Boundary | NFR-009–010 |
-| Backup/Recovery | FR-160–162, NFR-012 |
+| Backup/Recovery | FR-090–092, NFR-012 |
 | Cross-cutting architecture | NFR-001–008, NFR-013–015 |
 
 ## 17. Next Design Artifacts

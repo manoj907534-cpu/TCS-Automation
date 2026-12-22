@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Tcs.Core\Tcs.Core.csproj" />
+    <ProjectReference Include="..\Tcs.Adapters.Abstractions\Tcs.Adapters.Abstractions.csproj" />
+  </ItemGroup>
+
 </Project>

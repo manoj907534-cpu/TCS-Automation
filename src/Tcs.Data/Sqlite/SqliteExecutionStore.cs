@@ -53,7 +53,8 @@ public sealed class SqliteExecutionStore : IExecutionStore
         DateTimeOffset? startedAt = null,
         DateTimeOffset? completedAt = null,
         DateTimeOffset? pauseRequestedAt = null,
-        DateTimeOffset? pauseEffectiveAt = null)
+        DateTimeOffset? pauseEffectiveAt = null,
+        bool clearPauseTimestamps = false)
     {
         using var uow = new SqliteUnitOfWork(_database);
         var affected = uow.Connection.Execute(
@@ -63,8 +64,8 @@ public sealed class SqliteExecutionStore : IExecutionStore
                 outcome = COALESCE(@Outcome, outcome),
                 started_at = COALESCE(@StartedAt, started_at),
                 completed_at = COALESCE(@CompletedAt, completed_at),
-                pause_requested_at = COALESCE(@PauseRequestedAt, pause_requested_at),
-                pause_effective_at = COALESCE(@PauseEffectiveAt, pause_effective_at)
+                pause_requested_at = CASE WHEN @ClearPause = 1 THEN NULL ELSE COALESCE(@PauseRequestedAt, pause_requested_at) END,
+                pause_effective_at = CASE WHEN @ClearPause = 1 THEN NULL ELSE COALESCE(@PauseEffectiveAt, pause_effective_at) END
             WHERE id = @Id
               AND status = @ExpectedStatus;
             """,
@@ -77,7 +78,8 @@ public sealed class SqliteExecutionStore : IExecutionStore
                 StartedAt = FormatTimestamp(startedAt),
                 CompletedAt = FormatTimestamp(completedAt),
                 PauseRequestedAt = FormatTimestamp(pauseRequestedAt),
-                PauseEffectiveAt = FormatTimestamp(pauseEffectiveAt)
+                PauseEffectiveAt = FormatTimestamp(pauseEffectiveAt),
+                ClearPause = clearPauseTimestamps ? 1 : 0
             });
 
         return affected == 1;
@@ -465,6 +467,88 @@ public sealed class SqliteExecutionStore : IExecutionStore
             ToSql(terminalStatus),
             completedAt: FormatTimestamp(completedAt),
             failureSummary: failureSummary);
+
+        if (updated)
+        {
+            uow.Commit();
+        }
+        else
+        {
+            uow.Rollback();
+        }
+
+        return updated;
+    }
+
+    public bool InterruptRun(
+        string testRunId,
+        TestRunStatus expectedRunStatus,
+        TestRunOutcome outcome,
+        DateTimeOffset completedAt,
+        string? activeAttemptId,
+        string? failureSummary,
+        IReadOnlyList<AttemptStepPersistence> remainingUnstartedSteps)
+    {
+        ArgumentNullException.ThrowIfNull(remainingUnstartedSteps);
+
+        using var uow = new SqliteUnitOfWork(_database);
+        uow.BeginTransaction();
+
+        var runs = new TestRunRepository(uow.Connection, uow.Transaction);
+        var completedText = FormatTimestamp(completedAt)!;
+
+        // Per State Machine I-12, PAUSED has zero EXECUTING Attempts, so only finalize
+        // an active Attempt when interrupting from RUNNING.
+        if (expectedRunStatus == TestRunStatus.Running && !string.IsNullOrEmpty(activeAttemptId))
+        {
+            foreach (var step in remainingUnstartedSteps)
+            {
+                runs.InsertStepResult(new StepResultRecord
+                {
+                    Id = step.StepResultId,
+                    AttemptId = step.AttemptId,
+                    StepSequence = step.StepSequence,
+                    ActionType = step.ActionType,
+                    TargetReference = step.TargetReference,
+                    MappingRevisionId = null,
+                    ResolvedConfidence = null,
+                    ExpectedResult = step.ExpectedResult,
+                    ActualResult = null,
+                    ResultState = ToSql(StepResultState.NotExecuted),
+                    StartedAt = null,
+                    CompletedAt = null,
+                    ErrorCode = null,
+                    ErrorMessage = null
+                });
+            }
+
+            runs.TryUpdateAttemptStatus(
+                activeAttemptId,
+                ToSql(ExecutionAttemptStatus.Executing),
+                ToSql(ExecutionAttemptStatus.Interrupted),
+                completedAt: completedText,
+                failureSummary: failureSummary);
+        }
+
+        var updated = uow.Connection.Execute(
+            """
+            UPDATE test_runs
+            SET status = 'INTERRUPTED',
+                outcome = @Outcome,
+                completed_at = @CompletedAt,
+                pause_requested_at = NULL,
+                pause_effective_at = NULL
+            WHERE id = @Id
+              AND status = @ExpectedStatus;
+            """,
+            new
+            {
+                Id = testRunId,
+                ExpectedStatus = ToSql(expectedRunStatus),
+                Outcome = ToSql(outcome),
+                CompletedAt = completedText
+            },
+            uow.Transaction) == 1;
 
         if (updated)
         {

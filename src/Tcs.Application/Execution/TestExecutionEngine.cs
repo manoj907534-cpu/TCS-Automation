@@ -25,33 +25,96 @@ public sealed record TestRunExecutionSummary(
     IReadOnlyList<ExecutionAttemptSummary> Attempts);
 
 /// <summary>
-/// Thread-safe control signal for pause/stop requests during an active Test Run.
-/// Stop always takes precedence over a pending Pause (State Machine Sec 3.2).
+/// Thread-safe control signal for pause/resume/stop requests during an active Test Run.
+/// Stop always takes precedence over a pending or active Pause (State Machine Sec 3.2).
 /// </summary>
 public sealed class ExecutionControl
 {
-    private volatile bool _stopRequested;
-    private volatile bool _pauseRequested;
+    private readonly object _sync = new();
+    private bool _stopRequested;
+    private bool _pauseRequested;
+    private bool _isPaused;
+    private TaskCompletionSource<bool> _resumeSignal = CreateCompletedSignal();
 
-    public bool StopRequested => _stopRequested;
-    public bool PauseRequested => _pauseRequested && !_stopRequested;
+    public bool StopRequested
+    {
+        get { lock (_sync) return _stopRequested; }
+    }
+
+    public bool PauseRequested
+    {
+        get { lock (_sync) return _pauseRequested && !_stopRequested; }
+    }
+
+    public bool IsPaused
+    {
+        get { lock (_sync) return _isPaused; }
+    }
 
     public void RequestStop(ITestTargetAdapter? adapter = null)
     {
-        _stopRequested = true;
-        _pauseRequested = false;
+        TaskCompletionSource<bool> signal;
+        lock (_sync)
+        {
+            _stopRequested = true;
+            _pauseRequested = false;
+            _isPaused = false;
+            signal = _resumeSignal;
+        }
+
+        signal.TrySetResult(true);
         adapter?.RequestCancel();
     }
 
     public void RequestPause()
     {
-        if (!_stopRequested)
+        lock (_sync)
         {
-            _pauseRequested = true;
+            if (!_stopRequested)
+            {
+                _pauseRequested = true;
+            }
         }
     }
 
-    public void ClearPause() => _pauseRequested = false;
+    public void Resume()
+    {
+        TaskCompletionSource<bool> signal;
+        lock (_sync)
+        {
+            _pauseRequested = false;
+            _isPaused = false;
+            signal = _resumeSignal;
+        }
+
+        signal.TrySetResult(true);
+    }
+
+    public void ClearPause() => Resume();
+
+    internal Task BeginPauseAndGetWaitTask(CancellationToken cancellationToken)
+    {
+        lock (_sync)
+        {
+            if (_stopRequested || cancellationToken.IsCancellationRequested)
+            {
+                _pauseRequested = false;
+                _isPaused = false;
+                return Task.CompletedTask;
+            }
+
+            _isPaused = true;
+            _resumeSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _resumeSignal.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    private static TaskCompletionSource<bool> CreateCompletedSignal()
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        tcs.SetResult(true);
+        return tcs;
+    }
 }
 
 /// <summary>
@@ -131,7 +194,8 @@ public sealed class TestExecutionEngine
         Func<ExecutionStepDefinition, ExecutionAtcSelection, ResolvedStepMapping?> mappingLookup,
         Func<ResolvedStepMapping, Task<RunMappingResolutionDecision>>? confirmCandidateAsync = null,
         ExecutionControl? control = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<TestRunStatus>? onStatusChanged = null)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(adapter);
@@ -185,6 +249,9 @@ public sealed class TestExecutionEngine
 
             var runStartedAt = _timeProvider.GetUtcNow();
             var attempts = _store.FreezeSnapshotAndCreateAttempts(frozenData, runStartedAt);
+            var currentRunStatus = TestRunStatus.Running;
+            onStatusChanged?.Invoke(currentRunStatus);
+
             SafeLog(LogEventLevel.Information, "Test Run started", new Dictionary<string, string?>
             {
                 ["ProjectId"] = frozenData.ProjectId,
@@ -194,14 +261,19 @@ public sealed class TestExecutionEngine
 
             var runScopedResolutions = new Dictionary<string, RunMappingResolutionDecision>(StringComparer.Ordinal);
             var attemptSummaries = new List<ExecutionAttemptSummary>(attempts.Count);
+            var activeTracker = new ActiveAttemptTracker();
+            var pauseRequestedRecorded = false;
             var interrupted = false;
+            string? interruptionMessage = null;
 
             try
             {
                 var haltRemaining = false;
 
-                foreach (var attempt in attempts)
+                for (var index = 0; index < attempts.Count; index++)
                 {
+                    var attempt = attempts[index];
+
                     if (haltRemaining || control.StopRequested || cancellationToken.IsCancellationRequested)
                     {
                         attemptSummaries.Add(new ExecutionAttemptSummary(
@@ -211,6 +283,32 @@ public sealed class TestExecutionEngine
                             ExecutionAttemptStatus.NotExecuted));
                         continue;
                     }
+
+                    if (control.PauseRequested)
+                    {
+                        var pausedResult = await HandlePauseBetweenAttemptsAsync(
+                            frozenData.TestRunId,
+                            control,
+                            pauseRequestedRecorded,
+                            onStatusChanged,
+                            cancellationToken).ConfigureAwait(false);
+
+                        pauseRequestedRecorded = false;
+                        currentRunStatus = pausedResult.RunStatus;
+
+                        if (pausedResult.ShouldStop)
+                        {
+                            haltRemaining = true;
+                            attemptSummaries.Add(new ExecutionAttemptSummary(
+                                attempt.AttemptId,
+                                attempt.TestRunDatasetId,
+                                attempt.AttemptNumber,
+                                ExecutionAttemptStatus.NotExecuted));
+                            continue;
+                        }
+                    }
+
+                    activeTracker.Reset(attempt);
 
                     var summary = await ExecuteSingleAttemptAsync(
                         frozenData.ProjectId,
@@ -224,8 +322,22 @@ public sealed class TestExecutionEngine
                         confirmCandidateAsync,
                         runScopedResolutions,
                         control,
+                        activeTracker,
+                        () =>
+                        {
+                            if (!pauseRequestedRecorded)
+                            {
+                                pauseRequestedRecorded = true;
+                                _store.TryTransitionTestRunStatus(
+                                    frozenData.TestRunId,
+                                    TestRunStatus.Running,
+                                    TestRunStatus.Running,
+                                    pauseRequestedAt: _timeProvider.GetUtcNow());
+                            }
+                        },
                         cancellationToken).ConfigureAwait(false);
 
+                    activeTracker.MarkFinalized();
                     attemptSummaries.Add(summary);
 
                     if (summary.Status == ExecutionAttemptStatus.Fail
@@ -244,6 +356,7 @@ public sealed class TestExecutionEngine
             catch (Exception ex)
             {
                 interrupted = true;
+                interruptionMessage = ex.Message;
                 SafeLog(LogEventLevel.Error, "Test Run interrupted due to unhandled error", new Dictionary<string, string?>
                 {
                     ["TestRunId"] = frozenData.TestRunId,
@@ -256,15 +369,35 @@ public sealed class TestExecutionEngine
                 if (interrupted)
                 {
                     var interruptedAt = _timeProvider.GetUtcNow();
+                    var remainingSteps = activeTracker.BuildRemainingUnstartedSteps();
+                    var outcomeStatuses = attemptSummaries.Select(a => a.Status).ToList();
+
+                    if (currentRunStatus == TestRunStatus.Running && activeTracker.IsExecuting)
+                    {
+                        outcomeStatuses.Add(ExecutionAttemptStatus.Interrupted);
+                    }
+
+                    while (outcomeStatuses.Count < attempts.Count)
+                    {
+                        outcomeStatuses.Add(ExecutionAttemptStatus.NotExecuted);
+                    }
+
                     var outcome = TestRunStateRules.ComputeTestRunOutcome(
                         TestRunStatus.Interrupted,
-                        attemptSummaries.Select(a => a.Status).ToList());
-                    _store.TryTransitionTestRunStatus(
+                        outcomeStatuses);
+
+                    _store.InterruptRun(
                         frozenData.TestRunId,
-                        TestRunStatus.Running,
-                        TestRunStatus.Interrupted,
+                        currentRunStatus,
                         outcome,
-                        completedAt: interruptedAt);
+                        interruptedAt,
+                        currentRunStatus == TestRunStatus.Running && activeTracker.IsExecuting
+                            ? activeTracker.AttemptId
+                            : null,
+                        interruptionMessage,
+                        remainingSteps);
+
+                    onStatusChanged?.Invoke(TestRunStatus.Interrupted);
                 }
             }
 
@@ -281,10 +414,12 @@ public sealed class TestExecutionEngine
             var completedAt = _timeProvider.GetUtcNow();
             _store.TryTransitionTestRunStatus(
                 frozenData.TestRunId,
-                TestRunStatus.Running,
+                currentRunStatus,
                 finalStatus,
                 finalOutcome,
-                completedAt: completedAt);
+                completedAt: completedAt,
+                clearPauseTimestamps: true);
+            onStatusChanged?.Invoke(finalStatus);
 
             SafeLog(LogEventLevel.Information, "Test Run completed", new Dictionary<string, string?>
             {
@@ -326,20 +461,90 @@ public sealed class TestExecutionEngine
         var nextAttemptNumber = _store.GetNextAttemptNumber(testRunDatasetId);
         var attemptId = _store.CreateNextAttemptForDataset(testRunDatasetId, nextAttemptNumber);
         var prepared = new PreparedAttemptData(attemptId, testRunDatasetId, nextAttemptNumber, atc, dataset);
+        var tracker = new ActiveAttemptTracker();
+        tracker.Reset(prepared);
 
-        return await ExecuteSingleAttemptAsync(
-            projectId,
+        try
+        {
+            var summary = await ExecuteSingleAttemptAsync(
+                projectId,
+                testRunId,
+                executedBy,
+                executionMode,
+                prepared,
+                adapter,
+                supportsScreenshotEvidence,
+                mappingLookup,
+                confirmCandidateAsync,
+                new Dictionary<string, RunMappingResolutionDecision>(StringComparer.Ordinal),
+                control,
+                tracker,
+                onPauseObserved: null,
+                cancellationToken).ConfigureAwait(false);
+            tracker.MarkFinalized();
+            return summary;
+        }
+        catch (Exception ex)
+        {
+            if (tracker.IsExecuting)
+            {
+                _store.TryFinalizeAttempt(
+                    tracker.AttemptId!,
+                    ExecutionAttemptStatus.Executing,
+                    ExecutionAttemptStatus.Interrupted,
+                    _timeProvider.GetUtcNow(),
+                    ex.Message,
+                    tracker.BuildRemainingUnstartedSteps());
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<(TestRunStatus RunStatus, bool ShouldStop)> HandlePauseBetweenAttemptsAsync(
+        string testRunId,
+        ExecutionControl control,
+        bool pauseAlreadyRequested,
+        Action<TestRunStatus>? onStatusChanged,
+        CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        if (!_store.TryTransitionTestRunStatus(
+                testRunId,
+                TestRunStatus.Running,
+                TestRunStatus.Paused,
+                pauseRequestedAt: pauseAlreadyRequested ? null : now,
+                pauseEffectiveAt: now))
+        {
+            return (TestRunStatus.Running, control.StopRequested || cancellationToken.IsCancellationRequested);
+        }
+
+        onStatusChanged?.Invoke(TestRunStatus.Paused);
+        SafeLog(LogEventLevel.Information, "Test Run paused", new Dictionary<string, string?>
+        {
+            ["TestRunId"] = testRunId
+        });
+
+        await control.BeginPauseAndGetWaitTask(cancellationToken).ConfigureAwait(false);
+
+        if (control.StopRequested || cancellationToken.IsCancellationRequested)
+        {
+            // Keep status as PAUSED so the caller transitions PAUSED -> STOPPED directly.
+            return (TestRunStatus.Paused, true);
+        }
+
+        _store.TryTransitionTestRunStatus(
             testRunId,
-            executedBy,
-            executionMode,
-            prepared,
-            adapter,
-            supportsScreenshotEvidence,
-            mappingLookup,
-            confirmCandidateAsync,
-            new Dictionary<string, RunMappingResolutionDecision>(StringComparer.Ordinal),
-            control,
-            cancellationToken).ConfigureAwait(false);
+            TestRunStatus.Paused,
+            TestRunStatus.Running,
+            clearPauseTimestamps: true);
+        onStatusChanged?.Invoke(TestRunStatus.Running);
+        SafeLog(LogEventLevel.Information, "Test Run resumed", new Dictionary<string, string?>
+        {
+            ["TestRunId"] = testRunId
+        });
+
+        return (TestRunStatus.Running, false);
     }
 
     private async Task<ExecutionAttemptSummary> ExecuteSingleAttemptAsync(
@@ -354,9 +559,12 @@ public sealed class TestExecutionEngine
         Func<ResolvedStepMapping, Task<RunMappingResolutionDecision>>? confirmCandidateAsync,
         Dictionary<string, RunMappingResolutionDecision> runScopedResolutions,
         ExecutionControl control,
+        ActiveAttemptTracker tracker,
+        Action? onPauseObserved,
         CancellationToken cancellationToken)
     {
         var orderedSteps = attempt.Atc.Steps.OrderBy(s => s.StepSequence).ToList();
+        tracker.SetOrderedSteps(orderedSteps);
         var resolvedMappings = new Dictionary<int, (ResolvedStepMapping Mapping, MappingConfidenceState EffectiveConfidence)>();
 
         // Pre-execution mapping resolution gate (State Machine Sec 5.2).
@@ -423,6 +631,8 @@ public sealed class TestExecutionEngine
                 nameof(ExecutionAttempt));
         }
 
+        tracker.MarkExecuting(attemptStartedAt);
+
         var recordedStates = new List<StepResultState>(orderedSteps.Count);
         FailureCategory? attemptFailureCategory = null;
         string? attemptFailureSummary = null;
@@ -435,6 +645,11 @@ public sealed class TestExecutionEngine
             {
                 stoppedMidAttempt = true;
                 break;
+            }
+
+            if (control.PauseRequested)
+            {
+                onPauseObserved?.Invoke();
             }
 
             var stepStartedAt = _timeProvider.GetUtcNow();
@@ -464,7 +679,86 @@ public sealed class TestExecutionEngine
                         Failure: new FailureInfo(FailureCategoryHint.AutomationFailure, ex.Message, TechnicalDetails: ex.ToString()));
                 }
 
-                if (identified.Outcome == IdentificationOutcome.NotFound || identified.MatchedObjectRef is null)
+                // SRS FR-023 / Adapter Contract Sec 5.1: never silently execute a CANDIDATE match.
+                if (identified.Outcome == IdentificationOutcome.Candidate)
+                {
+                    var candidatePrompt = resolved.Mapping with
+                    {
+                        ConfidenceState = MappingConfidenceState.Candidate,
+                        CandidateDetails = identified.CandidateDetails
+                    };
+
+                    var decision = confirmCandidateAsync is null
+                        ? RunMappingResolutionDecision.Rejected
+                        : await confirmCandidateAsync(candidatePrompt).ConfigureAwait(false);
+
+                    if (!runScopedResolutions.ContainsKey(resolved.Mapping.MappingRevisionId))
+                    {
+                        _store.RecordMappingResolution(new TestRunMappingResolution(
+                            Guid.NewGuid().ToString("N"),
+                            testRunId,
+                            resolved.Mapping.MappingId,
+                            resolved.Mapping.MappingRevisionId,
+                            decision,
+                            executedBy,
+                            _timeProvider.GetUtcNow(),
+                            identified.CandidateDetails));
+                        runScopedResolutions[resolved.Mapping.MappingRevisionId] = decision;
+                    }
+
+                    if (decision != RunMappingResolutionDecision.ManualConfirmed || identified.MatchedObjectRef is null)
+                    {
+                        var message = decision == RunMappingResolutionDecision.Rejected
+                            ? $"Candidate identification rejected for target '{step.TargetReference}' ({identified.CandidateDetails ?? "ambiguous match"})."
+                            : $"Candidate identification confirmed without an object reference for target '{step.TargetReference}'.";
+
+                        var completedStepAt = _timeProvider.GetUtcNow();
+                        _store.RecordStepOutcome(
+                            new AttemptStepPersistence(
+                                stepResultId,
+                                attempt.AttemptId,
+                                step.StepSequence,
+                                step.ActionType,
+                                step.TargetReference,
+                                mappingRevisionId,
+                                effectiveConfidence,
+                                step.ExpectedResult,
+                                ActualResult: null,
+                                StepResultState.Blocked,
+                                stepStartedAt,
+                                completedStepAt,
+                                "CANDIDATE_MAPPING_UNCONFIRMED",
+                                message),
+                            new AttemptFailurePersistence(
+                                Guid.NewGuid().ToString("N"),
+                                AttemptId: null,
+                                StepResultId: stepResultId,
+                                FailureCategory.MappingException,
+                                "CANDIDATE_MAPPING_UNCONFIRMED",
+                                message,
+                                identified.CandidateDetails));
+
+                        await TryCaptureFailureEvidenceAsync(
+                            projectId,
+                            testRunId,
+                            attempt.AttemptId,
+                            stepResultId,
+                            adapter,
+                            supportsScreenshotEvidence,
+                            $"Candidate identification blocked on step {step.StepSequence}",
+                            cancellationToken).ConfigureAwait(false);
+
+                        recordedStates.Add(StepResultState.Blocked);
+                        attemptFailureCategory = FailureCategory.MappingException;
+                        attemptFailureSummary = message;
+                        executedCount++;
+                        tracker.ExecutedCount = executedCount;
+                        break;
+                    }
+
+                    effectiveConfidence = MappingConfidenceState.ManualConfirmed;
+                }
+                else if (identified.Outcome == IdentificationOutcome.NotFound || identified.MatchedObjectRef is null)
                 {
                     var failCategory = identified.Failure?.CategoryHint == FailureCategoryHint.AutomationFailure
                         ? FailureCategory.AutomationFailure
@@ -511,6 +805,7 @@ public sealed class TestExecutionEngine
                     attemptFailureCategory = failCategory;
                     attemptFailureSummary = message;
                     executedCount++;
+                    tracker.ExecutedCount = executedCount;
                     break;
                 }
 
@@ -587,6 +882,7 @@ public sealed class TestExecutionEngine
 
             recordedStates.Add(mapped.ResultState);
             executedCount++;
+            tracker.ExecutedCount = executedCount;
 
             if (mapped.ResultState is StepResultState.Fail or StepResultState.Blocked)
             {
@@ -755,6 +1051,67 @@ public sealed class TestExecutionEngine
         catch
         {
             // Intentionally swallowed to keep execution state deterministic.
+        }
+    }
+
+    private sealed class ActiveAttemptTracker
+    {
+        public string? AttemptId { get; private set; }
+        public bool IsExecuting { get; private set; }
+        public DateTimeOffset AttemptStartedAt { get; private set; }
+        public IReadOnlyList<ExecutionStepDefinition> OrderedSteps { get; private set; } = [];
+        public int ExecutedCount { get; set; }
+
+        public void Reset(PreparedAttemptData attempt)
+        {
+            AttemptId = attempt.AttemptId;
+            IsExecuting = false;
+            AttemptStartedAt = default;
+            OrderedSteps = [];
+            ExecutedCount = 0;
+        }
+
+        public void SetOrderedSteps(IReadOnlyList<ExecutionStepDefinition> steps)
+        {
+            OrderedSteps = steps;
+        }
+
+        public void MarkExecuting(DateTimeOffset startedAt)
+        {
+            IsExecuting = true;
+            AttemptStartedAt = startedAt;
+        }
+
+        public void MarkFinalized()
+        {
+            IsExecuting = false;
+        }
+
+        public IReadOnlyList<AttemptStepPersistence> BuildRemainingUnstartedSteps()
+        {
+            if (!IsExecuting || AttemptId is null)
+            {
+                return [];
+            }
+
+            return OrderedSteps
+                .Skip(ExecutedCount)
+                .Select(s => new AttemptStepPersistence(
+                    Guid.NewGuid().ToString("N"),
+                    AttemptId,
+                    s.StepSequence,
+                    s.ActionType,
+                    s.TargetReference,
+                    MappingRevisionId: null,
+                    ResolvedConfidence: null,
+                    s.ExpectedResult,
+                    ActualResult: null,
+                    StepResultState.NotExecuted,
+                    AttemptStartedAt,
+                    AttemptStartedAt,
+                    ErrorCode: null,
+                    ErrorMessage: null))
+                .ToList();
         }
     }
 }

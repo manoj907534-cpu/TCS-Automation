@@ -284,6 +284,251 @@ public class TestExecutionEngineTests : IDisposable
         Assert.Equal("NOT_EXECUTED", steps[1].ResultState);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_CandidateIdentification_RequiresConfirmationBeforeExecuting()
+    {
+        // Rejected candidate must NOT execute the step (Issue #3)
+        var rejectPrep = BuildPreparationData("run-cand-rej", 10, FailureContinuationPolicy.Stop, includeRealDataset: false);
+        _engine.CreateDraft(rejectPrep);
+        _engine.ValidateRun(TestRunStatus.Draft, rejectPrep.TestRunId, false, "[]");
+
+        var rejectAdapter = new MockTestTargetAdapter(AdapterKind.Windows);
+        rejectAdapter.EnqueueIdentificationResult(new IdentificationResult(
+            IdentificationOutcome.Candidate,
+            new ObjectRef("cand:1"),
+            CandidateDetails: "2 matching OK buttons found"));
+
+        var rejectSummary = await _engine.ExecuteAsync(
+            rejectPrep, rejectAdapter, new ConnectionInfo(), new ApplicationInfo("SM1.exe"), PreparationMode.AlreadyRunning,
+            (_, _) => new ResolvedStepMapping("map-1", "map-rev-strong", "{}", "UIA3", MappingConfidenceState.Strong),
+            confirmCandidateAsync: _ => Task.FromResult(RunMappingResolutionDecision.Rejected));
+
+        Assert.Equal(0, rejectAdapter.ExecutedStepCount);
+        Assert.Equal(ExecutionAttemptStatus.Blocked, rejectSummary.Attempts[0].Status);
+        Assert.Equal(FailureCategory.MappingException, rejectSummary.Attempts[0].FailureCategory);
+
+        // Confirmed candidate surfaces CandidateDetails, executes, and records MANUAL_CONFIRMED
+        var okPrep = BuildPreparationData("run-cand-ok", 11, FailureContinuationPolicy.Stop, includeRealDataset: false);
+        _engine.CreateDraft(okPrep);
+        _engine.ValidateRun(TestRunStatus.Draft, okPrep.TestRunId, false, "[]");
+
+        var okAdapter = new MockTestTargetAdapter(AdapterKind.Windows);
+        okAdapter.EnqueueIdentificationResult(new IdentificationResult(
+            IdentificationOutcome.Candidate,
+            new ObjectRef("cand:2"),
+            CandidateDetails: "2 matching labels; index=0 selected"));
+        okAdapter.EnqueueStepResult(new StepExecutionResult(StepOutcome.Match, true, 5, "Ready"));
+
+        string? seenDetails = null;
+        var okSummary = await _engine.ExecuteAsync(
+            okPrep, okAdapter, new ConnectionInfo(), new ApplicationInfo("SM1.exe"), PreparationMode.AlreadyRunning,
+            (_, _) => new ResolvedStepMapping("map-1", "map-rev-strong", "{}", "UIA3", MappingConfidenceState.Strong),
+            confirmCandidateAsync: mapping =>
+            {
+                seenDetails = mapping.CandidateDetails;
+                return Task.FromResult(RunMappingResolutionDecision.ManualConfirmed);
+            });
+
+        Assert.Equal("2 matching labels; index=0 selected", seenDetails);
+        Assert.Equal(1, okAdapter.ExecutedStepCount);
+        Assert.Equal(ExecutionAttemptStatus.Pass, okSummary.Attempts[0].Status);
+
+        using var uow = new SqliteUnitOfWork(_db);
+        var step = Assert.Single(new TestRunRepository(uow.Connection).ListStepResultsByAttempt(okSummary.Attempts[0].AttemptId));
+        Assert.Equal("MANUAL_CONFIRMED", step.ResolvedConfidence);
+        Assert.Equal("STRONG", uow.Connection.QuerySingle<string>("SELECT confidence_state FROM mapping_revisions WHERE id = 'map-rev-strong';"));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PauseAndResume_AndStopDuringPause_RespectStateMachine()
+    {
+        // Pause & Resume between attempts (Issue #2)
+        var resumePrep = BuildTwoAtcPreparationData("run-pause-res", 12, FailureContinuationPolicy.Continue);
+        _engine.CreateDraft(resumePrep);
+        _engine.ValidateRun(TestRunStatus.Draft, resumePrep.TestRunId, false, "[]");
+
+        var control = new ExecutionControl();
+        var observedStatuses = new List<TestRunStatus>();
+        var pausedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adapter = new MockTestTargetAdapter(AdapterKind.Windows);
+
+        var runTask = _engine.ExecuteAsync(
+            resumePrep,
+            adapter,
+            new ConnectionInfo(),
+            new ApplicationInfo("SM1.exe"),
+            PreparationMode.AlreadyRunning,
+            (_, _) =>
+            {
+                if (!control.PauseRequested && observedStatuses.Count == 1)
+                {
+                    control.RequestPause();
+                }
+
+                return new ResolvedStepMapping("map-1", "map-rev-strong", "{}", "UIA3", MappingConfidenceState.Strong);
+            },
+            control: control,
+            onStatusChanged: status =>
+            {
+                observedStatuses.Add(status);
+                if (status == TestRunStatus.Paused)
+                {
+                    pausedTcs.TrySetResult(true);
+                }
+            });
+
+        await pausedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using (var uow = new SqliteUnitOfWork(_db))
+        {
+            var pausedRun = new TestRunRepository(uow.Connection).GetTestRunById("run-pause-res")!;
+            Assert.Equal("PAUSED", pausedRun.Status);
+            Assert.NotNull(pausedRun.PauseRequestedAt);
+            Assert.NotNull(pausedRun.PauseEffectiveAt);
+            // I-12: zero EXECUTING attempts while PAUSED
+            Assert.Equal(0, uow.Connection.QuerySingle<int>(
+                "SELECT COUNT(*) FROM execution_attempts WHERE status = 'EXECUTING';"));
+        }
+
+        control.Resume();
+        var resumeSummary = await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(TestRunStatus.Completed, resumeSummary.FinalStatus);
+        Assert.Equal(TestRunOutcome.Pass, resumeSummary.FinalOutcome);
+        Assert.Contains(TestRunStatus.Paused, observedStatuses);
+
+        using (var uow = new SqliteUnitOfWork(_db))
+        {
+            var completed = new TestRunRepository(uow.Connection).GetTestRunById("run-pause-res")!;
+            Assert.Null(completed.PauseRequestedAt);
+            Assert.Null(completed.PauseEffectiveAt);
+        }
+
+        // Stop during PAUSED transitions PAUSED -> STOPPED (Issue #2)
+        var stopPrep = BuildTwoAtcPreparationData("run-pause-stop", 13, FailureContinuationPolicy.Continue);
+        _engine.CreateDraft(stopPrep);
+        _engine.ValidateRun(TestRunStatus.Draft, stopPrep.TestRunId, false, "[]");
+
+        var stopControl = new ExecutionControl();
+        var stopPausedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopRunTask = _engine.ExecuteAsync(
+            stopPrep,
+            new MockTestTargetAdapter(AdapterKind.Windows),
+            new ConnectionInfo(),
+            new ApplicationInfo("SM1.exe"),
+            PreparationMode.AlreadyRunning,
+            (_, _) =>
+            {
+                if (!stopControl.PauseRequested)
+                {
+                    stopControl.RequestPause();
+                }
+
+                return new ResolvedStepMapping("map-1", "map-rev-strong", "{}", "UIA3", MappingConfidenceState.Strong);
+            },
+            control: stopControl,
+            onStatusChanged: status =>
+            {
+                if (status == TestRunStatus.Paused)
+                {
+                    stopPausedTcs.TrySetResult(true);
+                }
+            });
+
+        await stopPausedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        stopControl.RequestStop();
+        var stopSummary = await stopRunTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(TestRunStatus.Stopped, stopSummary.FinalStatus);
+        Assert.Equal(TestRunOutcome.Partial, stopSummary.FinalOutcome);
+        Assert.Equal(ExecutionAttemptStatus.Pass, stopSummary.Attempts[0].Status);
+        Assert.Equal(ExecutionAttemptStatus.NotExecuted, stopSummary.Attempts[1].Status);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_UnhandledExceptionWhileExecuting_AtomicallyInterruptsAttemptAndRun()
+    {
+        var faultStore = new FaultAfterFirstStepStore(_store);
+        var faultEngine = new TestExecutionEngine(faultStore);
+
+        var prep = new TestRunPreparationData(
+            "run-int-crash",
+            "proj-1",
+            "CrashRun",
+            14,
+            AdapterType.Windows,
+            FailureContinuationPolicy.Continue,
+            "tester",
+            new ConfigurationSnapshotData(null, null, null, "SM1.exe", "2.4.1", "{}", AdapterType.Windows, null, null, []),
+            [
+                new ExecutionAtcSelection(
+                    "atc-1", "ATC-001", 1, [],
+                    [
+                        new ExecutionStepDefinition(1, "VerifyText", "lbl_status", null, "Ready", 5000),
+                        new ExecutionStepDefinition(2, "Click", "btn_next", null, null, 5000)
+                    ]),
+                new ExecutionAtcSelection(
+                    "atc-2", "ATC-002", 2, [],
+                    [new ExecutionStepDefinition(1, "VerifyText", "lbl_status", null, "Ready", 5000)])
+            ]);
+
+        faultEngine.CreateDraft(prep);
+        faultEngine.ValidateRun(TestRunStatus.Draft, prep.TestRunId, false, "[]");
+
+        var adapter = new MockTestTargetAdapter(AdapterKind.Windows);
+        adapter.EnqueueStepResult(new StepExecutionResult(StepOutcome.Match, true, 5, "Ready"));
+        adapter.EnqueueStepResult(new StepExecutionResult(StepOutcome.Match, true, 5, "Clicked"));
+
+        await Assert.ThrowsAsync<IOException>(() => faultEngine.ExecuteAsync(
+            prep, adapter, new ConnectionInfo(), new ApplicationInfo("SM1.exe"), PreparationMode.AlreadyRunning,
+            (_, _) => new ResolvedStepMapping("map-1", "map-rev-strong", "{}", "UIA3", MappingConfidenceState.Strong)));
+
+        using var uow = new SqliteUnitOfWork(_db);
+        var runs = new TestRunRepository(uow.Connection);
+        var run = runs.GetTestRunById("run-int-crash")!;
+        Assert.Equal("INTERRUPTED", run.Status);
+        Assert.Equal("PARTIAL", run.Outcome);
+
+        var attempts = runs.ListAttemptsByTestRun("run-int-crash");
+        Assert.Equal(2, attempts.Count);
+        Assert.Equal("INTERRUPTED", attempts[0].Status);
+        Assert.Equal("NOT_EXECUTED", attempts[1].Status);
+
+        var steps = runs.ListStepResultsByAttempt(attempts[0].Id);
+        Assert.Equal(2, steps.Count);
+        Assert.Equal("PASS", steps[0].ResultState);
+        Assert.Equal("NOT_EXECUTED", steps[1].ResultState);
+    }
+
+    private sealed class FaultAfterFirstStepStore(IExecutionStore inner) : IExecutionStore
+    {
+        private int _stepWrites;
+
+        public void CreateDraftRun(TestRunPreparationData data) => inner.CreateDraftRun(data);
+        public bool TryTransitionTestRunStatus(string testRunId, TestRunStatus expectedStatus, TestRunStatus newStatus, TestRunOutcome? outcome = null, DateTimeOffset? startedAt = null, DateTimeOffset? completedAt = null, DateTimeOffset? pauseRequestedAt = null, DateTimeOffset? pauseEffectiveAt = null, bool clearPauseTimestamps = false)
+            => inner.TryTransitionTestRunStatus(testRunId, expectedStatus, newStatus, outcome, startedAt, completedAt, pauseRequestedAt, pauseEffectiveAt, clearPauseTimestamps);
+        public void RecordValidation(TestRunValidation validation) => inner.RecordValidation(validation);
+        public void InvalidateReadyRun(string testRunId) => inner.InvalidateReadyRun(testRunId);
+        public IReadOnlyList<PreparedAttemptData> FreezeSnapshotAndCreateAttempts(TestRunPreparationData data, DateTimeOffset startedAt) => inner.FreezeSnapshotAndCreateAttempts(data, startedAt);
+        public void RecordMappingResolution(TestRunMappingResolution resolution) => inner.RecordMappingResolution(resolution);
+        public bool TryStartAttempt(string attemptId, ExecutionMode executionMode, string executedBy, DateTimeOffset startedAt) => inner.TryStartAttempt(attemptId, executionMode, executedBy, startedAt);
+        public void RecordPreExecutionBlocked(string attemptId, AttemptFailurePersistence failure, DateTimeOffset completedAt) => inner.RecordPreExecutionBlocked(attemptId, failure, completedAt);
+        public void RecordStepOutcome(AttemptStepPersistence step, AttemptFailurePersistence? failure)
+        {
+            _stepWrites++;
+            if (_stepWrites == 2)
+            {
+                throw new IOException("Simulated crash persisting step 2");
+            }
+
+            inner.RecordStepOutcome(step, failure);
+        }
+        public bool TryFinalizeAttempt(string attemptId, ExecutionAttemptStatus expectedStatus, ExecutionAttemptStatus terminalStatus, DateTimeOffset completedAt, string? failureSummary, IReadOnlyList<AttemptStepPersistence> remainingUnstartedSteps)
+            => inner.TryFinalizeAttempt(attemptId, expectedStatus, terminalStatus, completedAt, failureSummary, remainingUnstartedSteps);
+        public bool InterruptRun(string testRunId, TestRunStatus expectedRunStatus, TestRunOutcome outcome, DateTimeOffset completedAt, string? activeAttemptId, string? failureSummary, IReadOnlyList<AttemptStepPersistence> remainingUnstartedSteps)
+            => inner.InterruptRun(testRunId, expectedRunStatus, outcome, completedAt, activeAttemptId, failureSummary, remainingUnstartedSteps);
+        public string CreateNextAttemptForDataset(string testRunDatasetId, int attemptNumber) => inner.CreateNextAttemptForDataset(testRunDatasetId, attemptNumber);
+        public int GetNextAttemptNumber(string testRunDatasetId) => inner.GetNextAttemptNumber(testRunDatasetId);
+    }
+
     private void SeedBaseEntities()
     {
         using var uow = new SqliteUnitOfWork(_db);

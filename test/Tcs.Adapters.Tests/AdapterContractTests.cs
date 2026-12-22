@@ -65,6 +65,12 @@ public class AdapterContractTests
         Assert.Equal(StepResultState.Pass, match.ResultState);
         Assert.Null(match.FailureCategory);
 
+        // Contract violation: MATCH with verification_performed = false must NEVER become PASS (Issue #5)
+        var invalidMatch = StepOutcomeMapper.Map(new StepExecutionResult(StepOutcome.Match, false, 10, "OK"));
+        Assert.Equal(StepResultState.Blocked, invalidMatch.ResultState);
+        Assert.Equal(FailureCategory.AutomationFailure, invalidMatch.FailureCategory);
+        Assert.Equal("ADAPTER_CONTRACT_VIOLATION", invalidMatch.ErrorCode);
+
         var validMismatch = StepOutcomeMapper.Map(new StepExecutionResult(StepOutcome.Mismatch, true, 12, "ERR"));
         Assert.Equal(StepResultState.Fail, validMismatch.ResultState);
         Assert.Equal(FailureCategory.TestFailure, validMismatch.FailureCategory);

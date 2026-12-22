@@ -67,7 +67,8 @@ public sealed record ResolvedStepMapping(
     string MappingRevisionId,
     string TargetLocator,
     string IdentificationMethod,
-    MappingConfidenceState ConfidenceState);
+    MappingConfidenceState ConfidenceState,
+    string? CandidateDetails = null);
 
 public sealed record AttemptStepPersistence(
     string StepResultId,
@@ -110,7 +111,8 @@ public interface IExecutionStore
         DateTimeOffset? startedAt = null,
         DateTimeOffset? completedAt = null,
         DateTimeOffset? pauseRequestedAt = null,
-        DateTimeOffset? pauseEffectiveAt = null);
+        DateTimeOffset? pauseEffectiveAt = null,
+        bool clearPauseTimestamps = false);
 
     void RecordValidation(TestRunValidation validation);
 
@@ -142,6 +144,20 @@ public interface IExecutionStore
         ExecutionAttemptStatus expectedStatus,
         ExecutionAttemptStatus terminalStatus,
         DateTimeOffset completedAt,
+        string? failureSummary,
+        IReadOnlyList<AttemptStepPersistence> remainingUnstartedSteps);
+
+    /// <summary>
+    /// Atomically finalizes an active EXECUTING Attempt (if any), persists remaining
+    /// unstarted steps as NOT_EXECUTED, and transitions the Test Run from RUNNING or PAUSED
+    /// to INTERRUPTED with its frozen outcome (State Machine Sec 3.1 / I-11 / I-12).
+    /// </summary>
+    bool InterruptRun(
+        string testRunId,
+        TestRunStatus expectedRunStatus,
+        TestRunOutcome outcome,
+        DateTimeOffset completedAt,
+        string? activeAttemptId,
         string? failureSummary,
         IReadOnlyList<AttemptStepPersistence> remainingUnstartedSteps);
 

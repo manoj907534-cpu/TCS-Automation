@@ -33,11 +33,19 @@ public static class StepOutcomeMapper
 
         return result.Outcome switch
         {
-            StepOutcome.Match => new MappedStepOutcome(
+            StepOutcome.Match when result.VerificationPerformed => new MappedStepOutcome(
                 StepResultState.Pass,
                 FailureCategory: null,
                 ErrorCode: null,
                 ErrorMessage: null),
+
+            // Defensive rule (Contract Sec 6.2 / I-10): MATCH with verification_performed = false
+            // is a contract violation and must NEVER be reported as PASS.
+            StepOutcome.Match => new MappedStepOutcome(
+                StepResultState.Blocked,
+                FailureCategory.AutomationFailure,
+                "ADAPTER_CONTRACT_VIOLATION",
+                result.Failure?.Message ?? "Adapter returned MATCH with verification_performed = false."),
 
             StepOutcome.Mismatch when result.VerificationPerformed => new MappedStepOutcome(
                 StepResultState.Fail,

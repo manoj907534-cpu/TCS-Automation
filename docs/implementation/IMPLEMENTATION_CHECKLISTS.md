@@ -198,10 +198,10 @@ Copilot's PASS is not a substitute for this review.
 - [ ] All required tables are present.
 - [ ] Primary keys are correct.
 - [ ] Foreign keys are correct.
-- [ ] Required UNIQUE constraints exist.
+- [ ] Required UNIQUE constraints exist (including `UNIQUE (project_id, document_code)` on `tcs_documents` and `UNIQUE (tcs_document_id, revision_number)` on `tcs_revisions`).
 - [ ] Required CHECK constraints exist.
 - [ ] Foreign-key enforcement is enabled.
-- [ ] Required indexes exist.
+- [ ] Required indexes exist (including `tcs_documents(project_id)`, `tcs_revisions(tcs_document_id)`, and `tcs_revisions(template_revision_id)`).
 
 ### Data Access
 
@@ -215,7 +215,7 @@ Copilot's PASS is not a substitute for this review.
 
 - [ ] Fresh database creation tested.
 - [ ] Foreign-key behavior tested.
-- [ ] Uniqueness tested.
+- [ ] Uniqueness tested (including multiple `tcs_documents` in one project each holding independent revision numbers 1, 2, 3, and rejecting duplicate `(tcs_document_id, revision_number)`).
 - [ ] Critical constraints tested.
 - [ ] Transaction commit tested.
 - [ ] Transaction rollback tested.
@@ -225,6 +225,7 @@ Copilot's PASS is not a substitute for this review.
 ### Data Integrity
 
 - [ ] Historical execution data cannot be silently overwritten.
+- [ ] TCS document revisions remain immutable and separate from template revisions, preserving ATC-to-TCS revision traceability.
 - [ ] Required relationships cannot be orphaned.
 - [ ] Database failure behavior is handled appropriately.
 
@@ -418,8 +419,10 @@ Copilot's PASS is not a substitute for this review.
 
 ### Configuration
 
-- [ ] TCS revision creation works.
-- [ ] ATC revision creation works.
+- [ ] TCS document creation/selection works (multiple independent TCS documents per project).
+- [ ] TCS revision creation works with sequential per-document numbering (`UNIQUE (tcs_document_id, revision_number)`).
+- [ ] TCS template revisions remain separate from TCS document revisions.
+- [ ] ATC revision creation works and preserves traceability to the originating TCS revision.
 - [ ] Dataset creation works.
 - [ ] Configuration selection works.
 - [ ] Imported data can be prepared for execution.
@@ -429,7 +432,7 @@ Copilot's PASS is not a substitute for this review.
 - [ ] Valid workbook test.
 - [ ] Missing-field test.
 - [ ] Invalid-value test.
-- [ ] Duplicate/revision test.
+- [ ] Duplicate/revision test (including independent rev 1, 2, 3 across multiple TCS documents in the same project).
 - [ ] Representative real workbook test.
 
 **M7 Commit Gate:** Representative TCS workbook can be imported and prepared for execution.

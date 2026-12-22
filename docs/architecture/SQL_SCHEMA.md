@@ -12,7 +12,7 @@
 - **Corrected an overclaim.** The original text said this document "implements I-01 through I-12 as literal database constraints." That wasn't accurate — several invariants (I-01 terminal immutability, I-07 one active Attempt, I-11/I-12 Test-Run/Attempt state consistency) are enforced transactionally in the execution engine, not by the schema itself. Section 11.3 now states plainly, invariant by invariant, which mechanism enforces what.
 - **Fixed a real INSERT-order bug in Trigger 2.** It was `BEFORE INSERT OR UPDATE`, but a `MAPPING_EXCEPTION` failure row can never exist at the moment an Attempt is first `INSERT`ed (the FK it references doesn't exist yet) — so a direct `INSERT ... status = 'BLOCKED'` could never satisfy the trigger, by construction. Restricted to `BEFORE UPDATE` and added an explicit required write sequence note (Sec 11.1), which matches how Attempts are already created elsewhere in the design (always `NOT_EXECUTED` first, transitioned afterward).
 - Documented that `updated_at`'s default only applies at `INSERT`; refreshing it on `UPDATE` is an application-layer responsibility (Sec 4).
-- Flagged (not changed, pending confirmation) an assumption on `tcs_revisions.revision_number` scope — currently one evolving TCS series per project, not multiple independently-numbered TCS documents per project (Sec 5).
+- **Resolved scope decision:** Added `tcs_documents` as the project-owned parent of `tcs_revisions` so a single project can hold multiple independent TCS workbook series, each with its own sequential revision numbers (`UNIQUE (tcs_document_id, revision_number)`), while keeping `tcs_template_revisions` separate (Sec 5).
 
 ## 1. Purpose and Scope
 
@@ -96,9 +96,35 @@ CREATE TABLE tcs_template_revisions (
 Implements Domain Model Sec 4.4–4.6 and the immutability guarantee of Sec 2 Principle 2/5.
 
 ```sql
+-- Project-owned parent grouping successive revisions of one independent TCS
+-- document/workbook series. A project may contain multiple TCS documents, each
+-- with its own independent revision sequence (1, 2, 3, ...).
+-- Consistent with tcs_templates and object_mappings, no circular
+-- current_revision_id column is stored; derive the latest revision with:
+--   SELECT * FROM tcs_revisions WHERE tcs_document_id = ?
+--   ORDER BY revision_number DESC LIMIT 1
+CREATE TABLE tcs_documents (
+    id                  TEXT PRIMARY KEY,
+    project_id          TEXT NOT NULL REFERENCES projects(id),
+    document_code       TEXT NOT NULL,
+    name                TEXT NOT NULL,
+    description         TEXT,
+    status              TEXT NOT NULL DEFAULT 'ACTIVE'
+                             CHECK (status IN ('ACTIVE','ARCHIVED')),
+    created_by          TEXT NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (project_id, document_code)
+    -- As with projects, refreshing updated_at on UPDATE is an application-layer responsibility.
+);
+
+-- Immutable once created. Project ownership flows through tcs_document_id so
+-- a revision can never disagree with its parent document's project_id.
+-- template_revision_id remains a separate reference to the template revision
+-- series used to validate/import this workbook.
 CREATE TABLE tcs_revisions (
     id                    TEXT PRIMARY KEY,
-    project_id            TEXT NOT NULL REFERENCES projects(id),
+    tcs_document_id       TEXT NOT NULL REFERENCES tcs_documents(id),
     template_revision_id  TEXT NOT NULL REFERENCES tcs_template_revisions(id),
     source_file_name      TEXT NOT NULL,
     source_file_hash      TEXT NOT NULL,
@@ -107,12 +133,13 @@ CREATE TABLE tcs_revisions (
     imported_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     status                TEXT NOT NULL DEFAULT 'ACTIVE'
                                CHECK (status IN ('ACTIVE','RETIRED')),
-    UNIQUE (project_id, revision_number)
+    UNIQUE (tcs_document_id, revision_number)
 );
 ```
 
-> **Scope assumption, flagged for verification rather than guessed at:** `revision_number` is scoped `UNIQUE (project_id, revision_number)` — i.e., one project has a single evolving TCS series (re-importing the workbook produces revision 2, 3, ...), not multiple independently-numbered TCS "identities" within one project. This matches Domain Model Sec 4.4's description of a TCS Revision as "one imported/normalized version of **a** TCS" (singular, per project) and Sec 4.4's "the source workbook is not silently overwritten" framing, which implies one ongoing workbook per project rather than several. If a project is ever expected to import multiple *distinct* TCS documents independently (not just successive corrected versions of the same one), this table would need an additional `tcs_identity_id` grouping column before implementation — worth a quick confirmation against actual usage before this table is built, since it's cheap to fix now and awkward to fix after data exists.
+> **Resolved scope decision:** A project can contain multiple independent TCS documents/workbook series. Each row in `tcs_documents` belongs to one project and maintains its own sequential `revision_number` via `UNIQUE (tcs_document_id, revision_number)`. Different TCS documents within the same project can independently hold revision 1, 2, 3, etc., while `tcs_template_revisions` remains a separate revision series and `atc_revisions.tcs_revision_id` preserves ATC-to-TCS revision traceability unchanged.
 
+```sql
 -- Normalized rows imported from the source .xlsx workbook (SRS FR-005/FR-006).
 -- Immutable once created as part of its parent tcs_revision.
 CREATE TABLE tcs_items (
@@ -690,7 +717,7 @@ Directly implements Domain Model Sec 14.
 -- project_id on all project-owned tables (representative subset shown;
 -- apply the same pattern to every table with a project_id column)
 CREATE INDEX idx_tcs_templates_project        ON tcs_templates(project_id);
-CREATE INDEX idx_tcs_revisions_project        ON tcs_revisions(project_id);
+CREATE INDEX idx_tcs_documents_project        ON tcs_documents(project_id);
 CREATE INDEX idx_applications_project         ON applications(project_id);
 CREATE INDEX idx_modules_project              ON modules(project_id);
 CREATE INDEX idx_targets_project              ON targets(project_id);
@@ -702,6 +729,8 @@ CREATE INDEX idx_audit_events_project         ON audit_events(project_id);
 CREATE INDEX idx_backup_records_project       ON backup_records(project_id);
 
 -- TCS/ATC revision lineage
+CREATE INDEX idx_tcs_revisions_document       ON tcs_revisions(tcs_document_id);
+CREATE INDEX idx_tcs_revisions_template       ON tcs_revisions(template_revision_id);
 CREATE INDEX idx_tcs_items_tcs                ON tcs_items(tcs_revision_id);
 CREATE INDEX idx_atc_revisions_tcs            ON atc_revisions(tcs_revision_id);
 CREATE INDEX idx_atc_steps_atc                ON atc_steps(atc_revision_id);
@@ -769,5 +798,5 @@ If SQLite is the chosen engine (likely, given V1's local-only deployment, Archit
 
 ---
 
-**Status:** SQL Schema (DDL) v0.1 — Approved Baseline. All identified issues resolved: circular FKs removed, both safety-critical triggers checked for correctness (Trigger 1's execution-state check, Trigger 2's INSERT/UPDATE timing), and one scope assumption flagged for a quick confirmation rather than silently guessed at.
+**Status:** SQL Schema (DDL) v0.1 — Approved Baseline. All identified issues resolved: circular FKs removed, both safety-critical triggers checked for correctness (Trigger 1's PASS/I-10 check, Trigger 2's INSERT/UPDATE timing), and `tcs_documents` added as the project-owned parent of `tcs_revisions` (`UNIQUE (tcs_document_id, revision_number)`).
 **Next artifact:** Adapter Interface Contract.

@@ -68,9 +68,11 @@ PROJECT
   │
   ├── TCS TEMPLATE
   │     └── TEMPLATE REVISION
-  │            └── TCS REVISION
-  │                   └── ATC REVISION
-  │                          └── DATASET (zero, one, or many)
+  │
+  ├── TCS DOCUMENT (one or many per project)
+  │     └── TCS REVISION (references TEMPLATE REVISION; per-document sequence)
+  │            └── ATC REVISION
+  │                   └── DATASET (zero, one, or many)
   │
   ├── APPLICATION
   │     └── APPLICATION VERSION
@@ -153,23 +155,41 @@ Key fields:
 - `created_at`
 - `change_summary`
 
+### 4.3a TCS Document
+
+Represents one independent TCS document/workbook series within a project. A project may contain zero, one, or many TCS documents, each maintaining its own independent sequential revision history.
+
+Key fields:
+
+- `tcs_document_id`
+- `project_id`
+- `document_code` (unique within the project)
+- `name`
+- `description`
+- `status` (`ACTIVE` | `ARCHIVED`)
+- `created_by`
+- `created_at`
+- `updated_at`
+
+TCS document revisions are separate from TCS template revisions: a template defines the `.xlsx` structure used during import, while a TCS document groups successive revisions of a specific workbook series.
+
 ### 4.4 TCS Revision
 
-Represents one imported/normalized version of a TCS.
+Represents one immutable imported/normalized revision of a `TCS Document`.
 
 Key fields:
 
 - `tcs_revision_id`
-- `project_id`
-- `template_revision_id`
+- `tcs_document_id`
+- `template_revision_id` (separate reference to the template revision used to validate/import this workbook)
 - `source_file_name`
 - `source_file_hash`
-- `revision_number`
+- `revision_number` (sequential per `tcs_document_id`; `UNIQUE (tcs_document_id, revision_number)`)
 - `imported_by`
 - `imported_at`
 - `status`
 
-The source workbook is not silently overwritten. A corrected workbook creates a new revision.
+Different TCS documents within the same project can independently have revision 1, 2, 3, etc. The source workbook is not silently overwritten; a corrected workbook creates a new immutable revision under the same `tcs_document_id`. Existing ATC-to-TCS revision traceability (`atc_revisions.tcs_revision_id`) is preserved unchanged.
 
 ### 4.5 ATC Revision
 
@@ -623,6 +643,7 @@ project_users                         (future multi-user ready; V1 may contain o
 
 tcs_templates
 tcs_template_revisions
+tcs_documents
 tcs_revisions
 atc_revisions
 atc_datasets
@@ -667,9 +688,9 @@ Every project-owned entity must ultimately reference a project either directly o
 ### TCS/ATC lineage
 
 ```
-Template Revision
+TCS Document (project-owned)
       ↓
-TCS Revision
+TCS Revision  ──(uses)──▶  Template Revision (separate revision series)
       ↓
 ATC Revision
       ↓
@@ -935,7 +956,7 @@ A project backup package should contain:
 manifest
 project metadata
 templates + revisions
-TCS/ATC revisions
+TCS documents + TCS/ATC revisions
 datasets
 mappings + revisions
 applications + versions
@@ -972,7 +993,8 @@ Audit restore
 
 Indexes should be considered for:
 
-- `project_id` on all project-owned tables.
+- `project_id` on all project-owned tables (including `tcs_documents`).
+- `tcs_document_id` and `template_revision_id` on `tcs_revisions`.
 - TCS/ATC revision lineage.
 - `test_run_id` on execution-related tables, including `test_run_validations` and `test_run_mapping_resolutions`.
 - `parent_test_run_id` on `test_runs` (run lineage lookups).
@@ -987,7 +1009,7 @@ Exact indexes will be finalized after expected volume analysis.
 
 V1 should prefer:
 
-- Archive Project rather than delete.
+- Archive Project or TCS Document rather than delete.
 - Retire TCS/ATC/mapping revisions rather than delete them.
 - Retire versions rather than delete versions referenced by history.
 - Preserve completed Test Runs and attempts.

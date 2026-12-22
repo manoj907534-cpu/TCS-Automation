@@ -218,8 +218,9 @@ Persistence of Test Run, Attempt and Result records shall be transactional/atomi
 Project
  ├── TCS Template
  │    └── Template Revisions
- ├── TCS Revisions
- │    └── ATC Revisions
+ ├── TCS Documents
+ │    └── TCS Revisions
+ │         └── ATC Revisions
  ├── Object Mappings
  │    └── Mapping Revisions
  ├── Test Configurations (editable)

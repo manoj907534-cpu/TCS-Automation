@@ -29,6 +29,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tcs.Adapters.Tests", "test\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tcs.Execution.Tests", "test\Tcs.Execution.Tests\Tcs.Execution.Tests.csproj", "{3031B280-6C71-404D-9ED6-1F0BEA683413}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tcs.Evidence.Tests", "test\Tcs.Evidence.Tests\Tcs.Evidence.Tests.csproj", "{82DF7247-422C-43EE-8F33-184082E1183E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -171,6 +173,18 @@ Global
 		{3031B280-6C71-404D-9ED6-1F0BEA683413}.Release|x64.Build.0 = Release|Any CPU
 		{3031B280-6C71-404D-9ED6-1F0BEA683413}.Release|x86.ActiveCfg = Release|Any CPU
 		{3031B280-6C71-404D-9ED6-1F0BEA683413}.Release|x86.Build.0 = Release|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Debug|x64.Build.0 = Debug|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Debug|x86.Build.0 = Debug|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Release|x64.ActiveCfg = Release|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Release|x64.Build.0 = Release|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Release|x86.ActiveCfg = Release|Any CPU
+		{82DF7247-422C-43EE-8F33-184082E1183E}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -187,5 +201,6 @@ Global
 		{A8A490A0-5D42-49D2-BE3C-15FD0CF4C768} = {0C88DD14-F956-CE84-757C-A364CCF449FC}
 		{DAB3CA43-8180-47D8-BADA-9379803DC261} = {0C88DD14-F956-CE84-757C-A364CCF449FC}
 		{3031B280-6C71-404D-9ED6-1F0BEA683413} = {0C88DD14-F956-CE84-757C-A364CCF449FC}
+		{82DF7247-422C-43EE-8F33-184082E1183E} = {0C88DD14-F956-CE84-757C-A364CCF449FC}
 	EndGlobalSection
 EndGlobal

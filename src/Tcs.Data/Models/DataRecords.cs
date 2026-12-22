@@ -102,3 +102,17 @@ public sealed record FailureRecord
     public bool Resolved { get; init; }
     public string? ResolutionNotes { get; init; }
 }
+
+public sealed record EvidenceRecord
+{
+    public string Id { get; init; } = string.Empty;
+    public string ProjectId { get; init; } = string.Empty;
+    public string TestRunId { get; init; } = string.Empty;
+    public string AttemptId { get; init; } = string.Empty;
+    public string? StepResultId { get; init; }
+    public string EvidenceType { get; init; } = "SCREENSHOT";
+    public string FilePath { get; init; } = string.Empty;
+    public string FileHash { get; init; } = string.Empty;
+    public string CapturedAt { get; init; } = string.Empty;
+    public string? Description { get; init; }
+}

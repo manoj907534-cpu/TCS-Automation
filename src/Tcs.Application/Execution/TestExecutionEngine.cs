@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Tcs.Adapters.Abstractions;
+using Tcs.Core.Diagnostics;
 using Tcs.Core.Domain;
 using Tcs.Core.Persistence;
 using Tcs.Core.StateMachine;
@@ -62,11 +63,22 @@ public sealed class TestExecutionEngine
 {
     private readonly IExecutionStore _store;
     private readonly TimeProvider _timeProvider;
+    private readonly IEvidenceStore? _evidenceStore;
+    private readonly IEvidenceMetadataStore? _evidenceMetadataStore;
+    private readonly IExecutionLogger _logger;
 
-    public TestExecutionEngine(IExecutionStore store, TimeProvider? timeProvider = null)
+    public TestExecutionEngine(
+        IExecutionStore store,
+        TimeProvider? timeProvider = null,
+        IEvidenceStore? evidenceStore = null,
+        IEvidenceMetadataStore? evidenceMetadataStore = null,
+        IExecutionLogger? logger = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _evidenceStore = evidenceStore;
+        _evidenceMetadataStore = evidenceMetadataStore;
+        _logger = logger ?? NullExecutionLogger.Instance;
     }
 
     public void CreateDraft(TestRunPreparationData data)
@@ -173,6 +185,13 @@ public sealed class TestExecutionEngine
 
             var runStartedAt = _timeProvider.GetUtcNow();
             var attempts = _store.FreezeSnapshotAndCreateAttempts(frozenData, runStartedAt);
+            SafeLog(LogEventLevel.Information, "Test Run started", new Dictionary<string, string?>
+            {
+                ["ProjectId"] = frozenData.ProjectId,
+                ["TestRunId"] = frozenData.TestRunId,
+                ["AttemptCount"] = attempts.Count.ToString()
+            });
+
             var runScopedResolutions = new Dictionary<string, RunMappingResolutionDecision>(StringComparer.Ordinal);
             var attemptSummaries = new List<ExecutionAttemptSummary>(attempts.Count);
             var interrupted = false;
@@ -194,11 +213,13 @@ public sealed class TestExecutionEngine
                     }
 
                     var summary = await ExecuteSingleAttemptAsync(
+                        frozenData.ProjectId,
                         frozenData.TestRunId,
                         frozenData.CreatedBy,
                         executionMode,
                         attempt,
                         adapter,
+                        capabilities.SupportsScreenshotEvidence,
                         mappingLookup,
                         confirmCandidateAsync,
                         runScopedResolutions,
@@ -220,9 +241,14 @@ public sealed class TestExecutionEngine
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 interrupted = true;
+                SafeLog(LogEventLevel.Error, "Test Run interrupted due to unhandled error", new Dictionary<string, string?>
+                {
+                    ["TestRunId"] = frozenData.TestRunId,
+                    ["Error"] = ex.Message
+                });
                 throw;
             }
             finally
@@ -260,6 +286,14 @@ public sealed class TestExecutionEngine
                 finalOutcome,
                 completedAt: completedAt);
 
+            SafeLog(LogEventLevel.Information, "Test Run completed", new Dictionary<string, string?>
+            {
+                ["ProjectId"] = frozenData.ProjectId,
+                ["TestRunId"] = frozenData.TestRunId,
+                ["Status"] = finalStatus.ToString(),
+                ["Outcome"] = finalOutcome.ToString()
+            });
+
             return new TestRunExecutionSummary(frozenData.TestRunId, finalStatus, finalOutcome, attemptSummaries);
         }
         finally
@@ -279,7 +313,9 @@ public sealed class TestExecutionEngine
         Func<ExecutionStepDefinition, ExecutionAtcSelection, ResolvedStepMapping?> mappingLookup,
         Func<ResolvedStepMapping, Task<RunMappingResolutionDecision>>? confirmCandidateAsync = null,
         ExecutionControl? control = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? projectId = null,
+        bool supportsScreenshotEvidence = false)
     {
         ArgumentNullException.ThrowIfNull(atc);
         ArgumentNullException.ThrowIfNull(dataset);
@@ -292,11 +328,13 @@ public sealed class TestExecutionEngine
         var prepared = new PreparedAttemptData(attemptId, testRunDatasetId, nextAttemptNumber, atc, dataset);
 
         return await ExecuteSingleAttemptAsync(
+            projectId,
             testRunId,
             executedBy,
             executionMode,
             prepared,
             adapter,
+            supportsScreenshotEvidence,
             mappingLookup,
             confirmCandidateAsync,
             new Dictionary<string, RunMappingResolutionDecision>(StringComparer.Ordinal),
@@ -305,11 +343,13 @@ public sealed class TestExecutionEngine
     }
 
     private async Task<ExecutionAttemptSummary> ExecuteSingleAttemptAsync(
+        string? projectId,
         string testRunId,
         string executedBy,
         ExecutionMode executionMode,
         PreparedAttemptData attempt,
         ITestTargetAdapter adapter,
+        bool supportsScreenshotEvidence,
         Func<ExecutionStepDefinition, ExecutionAtcSelection, ResolvedStepMapping?> mappingLookup,
         Func<ResolvedStepMapping, Task<RunMappingResolutionDecision>>? confirmCandidateAsync,
         Dictionary<string, RunMappingResolutionDecision> runScopedResolutions,
@@ -457,6 +497,16 @@ public sealed class TestExecutionEngine
                             message,
                             identified.Failure?.TechnicalDetails));
 
+                    await TryCaptureFailureEvidenceAsync(
+                        projectId,
+                        testRunId,
+                        attempt.AttemptId,
+                        stepResultId,
+                        adapter,
+                        supportsScreenshotEvidence,
+                        $"Object identification failed on step {step.StepSequence}",
+                        cancellationToken).ConfigureAwait(false);
+
                     recordedStates.Add(StepResultState.Blocked);
                     attemptFailureCategory = failCategory;
                     attemptFailureSummary = message;
@@ -522,11 +572,34 @@ public sealed class TestExecutionEngine
                     mapped.ErrorMessage),
                 stepFailure);
 
+            SafeLog(
+                mapped.ResultState == StepResultState.Pass ? LogEventLevel.Information : LogEventLevel.Warning,
+                "Step completed",
+                new Dictionary<string, string?>
+                {
+                    ["TestRunId"] = testRunId,
+                    ["AttemptId"] = attempt.AttemptId,
+                    ["StepSequence"] = step.StepSequence.ToString(),
+                    ["ActionType"] = step.ActionType,
+                    ["ResultState"] = mapped.ResultState.ToString(),
+                    ["FailureCategory"] = mapped.FailureCategory?.ToString()
+                });
+
             recordedStates.Add(mapped.ResultState);
             executedCount++;
 
             if (mapped.ResultState is StepResultState.Fail or StepResultState.Blocked)
             {
+                await TryCaptureFailureEvidenceAsync(
+                    projectId,
+                    testRunId,
+                    attempt.AttemptId,
+                    stepResultId,
+                    adapter,
+                    supportsScreenshotEvidence,
+                    $"Failure screenshot for step {step.StepSequence} ({mapped.ResultState})",
+                    cancellationToken).ConfigureAwait(false);
+
                 attemptFailureCategory = mapped.FailureCategory;
                 attemptFailureSummary = mapped.ErrorMessage;
                 break;
@@ -565,6 +638,15 @@ public sealed class TestExecutionEngine
             attemptFailureSummary,
             remaining);
 
+        SafeLog(LogEventLevel.Information, "Attempt completed", new Dictionary<string, string?>
+        {
+            ["TestRunId"] = testRunId,
+            ["AttemptId"] = attempt.AttemptId,
+            ["AttemptNumber"] = attempt.AttemptNumber.ToString(),
+            ["Status"] = terminalAttemptStatus.ToString(),
+            ["FailureCategory"] = attemptFailureCategory?.ToString()
+        });
+
         return new ExecutionAttemptSummary(
             attempt.AttemptId,
             attempt.TestRunDatasetId,
@@ -587,11 +669,92 @@ public sealed class TestExecutionEngine
                 Message: reason),
             completedAt);
 
+        SafeLog(LogEventLevel.Warning, "Attempt blocked before execution", new Dictionary<string, string?>
+        {
+            ["AttemptId"] = attempt.AttemptId,
+            ["FailureCategory"] = nameof(FailureCategory.MappingException)
+        });
+
         return new ExecutionAttemptSummary(
             attempt.AttemptId,
             attempt.TestRunDatasetId,
             attempt.AttemptNumber,
             ExecutionAttemptStatus.Blocked,
             FailureCategory.MappingException);
+    }
+
+    private async Task TryCaptureFailureEvidenceAsync(
+        string? projectId,
+        string testRunId,
+        string attemptId,
+        string stepResultId,
+        ITestTargetAdapter adapter,
+        bool supportsScreenshotEvidence,
+        string description,
+        CancellationToken cancellationToken)
+    {
+        if (_evidenceStore is null
+            || _evidenceMetadataStore is null
+            || string.IsNullOrWhiteSpace(projectId)
+            || !supportsScreenshotEvidence)
+        {
+            return;
+        }
+
+        // Evidence capture failing must NEVER alter the step or attempt outcome (Contract Sec 8.1).
+        try
+        {
+            var capture = await adapter.CaptureEvidenceAsync(EvidenceType.Screenshot, cancellationToken)
+                .ConfigureAwait(false);
+            if (!capture.Captured || capture.FileBytes is null || capture.FileBytes.Length == 0)
+            {
+                SafeLog(LogEventLevel.Warning, "Evidence capture returned no data", new Dictionary<string, string?>
+                {
+                    ["TestRunId"] = testRunId,
+                    ["AttemptId"] = attemptId,
+                    ["StepResultId"] = stepResultId,
+                    ["Reason"] = capture.Failure?.Message
+                });
+                return;
+            }
+
+            var stored = _evidenceStore.Save(new EvidenceSaveRequest(
+                projectId,
+                testRunId,
+                attemptId,
+                stepResultId,
+                EvidenceKind.Screenshot,
+                capture.FileBytes,
+                ".png",
+                description));
+
+            _evidenceMetadataStore.RecordEvidence(stored);
+        }
+        catch (Exception ex)
+        {
+            SafeLog(LogEventLevel.Warning, "Evidence capture failed safely", new Dictionary<string, string?>
+            {
+                ["TestRunId"] = testRunId,
+                ["AttemptId"] = attemptId,
+                ["StepResultId"] = stepResultId,
+                ["Error"] = ex.Message
+            });
+        }
+    }
+
+    private void SafeLog(
+        LogEventLevel level,
+        string messageTemplate,
+        IReadOnlyDictionary<string, string?> properties)
+    {
+        // Logging failures must never corrupt execution state (M6 Checklist).
+        try
+        {
+            _logger.Log(level, messageTemplate, properties);
+        }
+        catch
+        {
+            // Intentionally swallowed to keep execution state deterministic.
+        }
     }
 }

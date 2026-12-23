@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Tcs.Adapters.Abstractions;
 using Tcs.Application.Execution;
 using Tcs.Application.Workspace;
 using Tcs.Core.Domain;
@@ -163,7 +164,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StopExecutionCommand = new RelayCommand(StopActiveRun, () => CanStopRun);
 
         // Results & Evidence commands
-        RefreshHistoryCommand = new RelayCommand(RefreshTestRuns, () => SelectedProject is not null);
+        RefreshHistoryCommand = new RelayCommand(() => RefreshTestRuns(), () => SelectedProject is not null);
         VerifyEvidenceCommand = new RelayCommand(VerifySelectedEvidence, () => SelectedEvidence is not null);
         OpenEvidenceFolderCommand = new RelayCommand(() =>
         {

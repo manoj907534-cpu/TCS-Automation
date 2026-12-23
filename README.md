@@ -28,6 +28,6 @@ An extensible V&V test automation framework intended to automate structured Test
 ## Current Baseline
 
 - **Requirements & Design:** SRS v1.2, System Architecture v0.2, Domain Model v0.3, Test Run State Machine v0.4, SQL Schema v0.1, Adapter Interface Contract v0.1
-- **Implementation:** Technology Stack v0.1, Implementation Milestones v0.1, Checklists v0.1 — **M0–M4, M6 & M7 PASS** (Gate 1 passed, Gate 2 in progress; next: **M8** WPF UI or **M5** Windows Adapter on Windows)
+- **Implementation:** Technology Stack v0.1, Implementation Milestones v0.1, Checklists v0.1 — **M0–M4 & M6–M8 PASS** (Gate 1 passed, Gate 2 in progress; next: **M5** Windows Adapter on Windows PC)
 
 This project is being developed milestone-by-milestone against documented baselines.

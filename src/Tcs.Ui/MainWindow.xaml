@@ -1,12 +1,735 @@
-﻿<Window x:Class="Tcs.Ui.MainWindow"
+<Window x:Class="Tcs.Ui.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:Tcs.Ui"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        Title="TCS Automation"
+        Height="780"
+        Width="1280"
+        MinHeight="640"
+        MinWidth="1024"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI">
 
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="56" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="34" />
+        </Grid.RowDefinitions>
+
+        <!-- Top Header Bar -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource HeaderBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderBrushColor}"
+                BorderThickness="0,0,0,1"
+                Padding="16,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource AccentBrush}"
+                            CornerRadius="6"
+                            Width="28"
+                            Height="28"
+                            Margin="0,0,10,0">
+                        <TextBlock Text="T"
+                                   Foreground="{DynamicResource AccentTextBrush}"
+                                   FontWeight="Bold"
+                                   FontSize="15"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="TCS Automation"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock Text="V&amp;V Desktop Operator Console"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Active Context Pills -->
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                    <Border Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource DividerBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="10,4"
+                            Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Project: " FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" />
+                            <TextBlock Text="{Binding SelectedProject.ProjectCode, FallbackValue='None', TargetNullValue='None'}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource InfoBackgroundBrush}"
+                            CornerRadius="12"
+                            Padding="10,4">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Run: " FontSize="11.5" Foreground="{DynamicResource InfoBrush}" />
+                            <TextBlock Text="{Binding ActiveRunStatusText}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource InfoBrush}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Theme Mode Selector (System / Light / Dark + Quick Toggle) -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource BorderBrushColor}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="2"
+                            Margin="0,0,8,0"
+                            ToolTip="Choose System, Light, or Dark theme">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton GroupName="ThemeModeGroup"
+                                         Style="{StaticResource ThemeSegmentRadioButton}"
+                                         Content="◐ System"
+                                         IsChecked="{Binding IsSystemTheme, Mode=OneWay}"
+                                         Command="{Binding SetThemeModeCommand}"
+                                         CommandParameter="System" />
+                            <RadioButton GroupName="ThemeModeGroup"
+                                         Style="{StaticResource ThemeSegmentRadioButton}"
+                                         Content="☀ Light"
+                                         IsChecked="{Binding IsLightTheme, Mode=OneWay}"
+                                         Command="{Binding SetThemeModeCommand}"
+                                         CommandParameter="Light" />
+                            <RadioButton GroupName="ThemeModeGroup"
+                                         Style="{StaticResource ThemeSegmentRadioButton}"
+                                         Content="☾ Dark"
+                                         IsChecked="{Binding IsDarkTheme, Mode=OneWay}"
+                                         Command="{Binding SetThemeModeCommand}"
+                                         CommandParameter="Dark" />
+                        </StackPanel>
+                    </Border>
+
+                    <Button Style="{StaticResource SecondaryButton}"
+                            Command="{Binding ToggleThemeCommand}"
+                            Content="{Binding ToggleThemeIcon}"
+                            Padding="9,5"
+                            ToolTip="Quick toggle between Light and Dark mode" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Main Body -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar Navigation -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SidebarBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrushColor}"
+                    BorderThickness="0,0,1,0"
+                    Padding="10,14">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="WORKSPACE"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Margin="12,0,0,8" />
+
+                        <RadioButton GroupName="SidebarNav"
+                                     Style="{StaticResource NavRadioButton}"
+                                     Content="Projects &amp; Setup"
+                                     IsChecked="True"
+                                     Command="{Binding SelectSectionCommand}"
+                                     CommandParameter="0" />
+                        <RadioButton GroupName="SidebarNav"
+                                     Style="{StaticResource NavRadioButton}"
+                                     Content="TCS Import &amp; ATCs"
+                                     Command="{Binding SelectSectionCommand}"
+                                     CommandParameter="1" />
+                        <RadioButton GroupName="SidebarNav"
+                                     Style="{StaticResource NavRadioButton}"
+                                     Content="Prepare &amp; Execute"
+                                     Command="{Binding SelectSectionCommand}"
+                                     CommandParameter="2" />
+                        <RadioButton GroupName="SidebarNav"
+                                     Style="{StaticResource NavRadioButton}"
+                                     Content="Results &amp; Evidence"
+                                     Command="{Binding SelectSectionCommand}"
+                                     CommandParameter="3" />
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
+                        <Button Style="{StaticResource SecondaryButton}"
+                                Content="Refresh Projects"
+                                Command="{Binding RefreshWorkspaceCommand}"
+                                HorizontalAlignment="Stretch"
+                                Margin="2,0,2,8" />
+                        <TextBlock Text="{Binding EffectiveThemeLabel, StringFormat='Theme: {0}'}"
+                                   Style="{StaticResource MutedText}"
+                                   Margin="6,0,6,2" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Content Workspace -->
+            <Grid Grid.Column="1" Margin="18,16">
+
+                <!-- SECTION 0: Projects & Setup -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding SelectedSectionIndex, Converter={StaticResource EqualsToVisibility}, ConverterParameter=0}">
+                    <StackPanel>
+                        <TextBlock Text="Projects &amp; Setup" Style="{StaticResource PageTitleText}" Margin="0,0,0,4" />
+                        <TextBlock Text="Manage projects, TCS templates, TCS documents, and reusable test configurations."
+                                   Style="{StaticResource MutedText}"
+                                   Margin="0,0,0,14" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Projects Card -->
+                            <Border Grid.Column="0" Style="{StaticResource CardBorder}">
+                                <StackPanel>
+                                    <TextBlock Text="Projects" Style="{StaticResource SectionTitleText}" />
+                                    <ListBox ItemsSource="{Binding Projects}"
+                                             SelectedItem="{Binding SelectedProject}"
+                                             DisplayMemberPath="Name"
+                                             Height="135"
+                                             Margin="0,0,0,10" />
+
+                                    <TextBlock Text="Create Project" Style="{StaticResource FieldLabelText}" />
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{Binding NewProjectCode, UpdateSourceTrigger=PropertyChanged}" ToolTip="Unique project code (e.g. PRJ-01)" />
+                                        <TextBox Grid.Column="2" Text="{Binding NewProjectName, UpdateSourceTrigger=PropertyChanged}" ToolTip="Project display name" />
+                                    </Grid>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{Binding NewProjectDescription, UpdateSourceTrigger=PropertyChanged}" ToolTip="Optional description" />
+                                        <Button Grid.Column="2" Style="{StaticResource PrimaryButton}" Content="Add Project" Command="{Binding CreateProjectCommand}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Templates & TCS Documents Card -->
+                            <Border Grid.Column="2" Style="{StaticResource CardBorder}">
+                                <StackPanel>
+                                    <TextBlock Text="TCS Templates &amp; Documents" Style="{StaticResource SectionTitleText}" />
+
+                                    <TextBlock Text="Active Template" Style="{StaticResource FieldLabelText}" />
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="160" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox Grid.Column="0" ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate}" DisplayMemberPath="TemplateName" />
+                                        <TextBox Grid.Column="2" Text="{Binding NewTemplateName, UpdateSourceTrigger=PropertyChanged}" ToolTip="New default template name" />
+                                        <Button Grid.Column="4" Style="{StaticResource SecondaryButton}" Content="New Default" Command="{Binding CreateDefaultTemplateCommand}" />
+                                    </Grid>
+
+                                    <TextBlock Text="TCS Documents in Project" Style="{StaticResource FieldLabelText}" />
+                                    <ListBox ItemsSource="{Binding Documents}"
+                                             SelectedItem="{Binding SelectedDocument}"
+                                             DisplayMemberPath="Name"
+                                             Height="90"
+                                             Margin="0,0,0,8" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="110" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{Binding NewDocumentCode, UpdateSourceTrigger=PropertyChanged}" ToolTip="Document code (e.g. TCS-UI)" />
+                                        <TextBox Grid.Column="2" Text="{Binding NewDocumentName, UpdateSourceTrigger=PropertyChanged}" ToolTip="Document name" />
+                                        <Button Grid.Column="4" Style="{StaticResource PrimaryButton}" Content="Add Document" Command="{Binding CreateDocumentCommand}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Test Configurations Card -->
+                        <Border Style="{StaticResource CardBorder}" Margin="0,14,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Test Configurations" Style="{StaticResource SectionTitleText}" />
+                                <DataGrid ItemsSource="{Binding Configurations}"
+                                          SelectedItem="{Binding SelectedConfiguration}"
+                                          Height="160"
+                                          Margin="0,0,0,10">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" />
+                                        <DataGridTextColumn Header="Application" Binding="{Binding ApplicationName}" Width="*" />
+                                        <DataGridTextColumn Header="Version" Binding="{Binding ApplicationVersion}" Width="110" />
+                                        <DataGridTextColumn Header="Target" Binding="{Binding TargetName}" Width="*" />
+                                        <DataGridTextColumn Header="Adapter" Binding="{Binding AdapterType}" Width="140" />
+                                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="90" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="100" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="140" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding NewConfigName, UpdateSourceTrigger=PropertyChanged}" ToolTip="Configuration name" />
+                                    <TextBox Grid.Column="2" Text="{Binding NewConfigAppName, UpdateSourceTrigger=PropertyChanged}" ToolTip="Application under test name" />
+                                    <TextBox Grid.Column="4" Text="{Binding NewConfigAppVersion, UpdateSourceTrigger=PropertyChanged}" ToolTip="Version" />
+                                    <TextBox Grid.Column="6" Text="{Binding NewConfigTargetName, UpdateSourceTrigger=PropertyChanged}" ToolTip="Target name" />
+                                    <ComboBox Grid.Column="8" ItemsSource="{Binding AdapterTypes}" SelectedItem="{Binding NewConfigAdapterType}" />
+                                    <Button Grid.Column="10" Style="{StaticResource PrimaryButton}" Content="Add Config" Command="{Binding CreateConfigurationCommand}" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- SECTION 1: TCS Import & ATCs -->
+                <Grid Visibility="{Binding SelectedSectionIndex, Converter={StaticResource EqualsToVisibility}, ConverterParameter=1}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                        <TextBlock Text="TCS Import &amp; ATC Creation" Style="{StaticResource PageTitleText}" Margin="0,0,0,4" />
+                        <TextBlock Text="Import .xlsx TCS workbooks into immutable per-document revisions and inspect validation diagnostics."
+                                   Style="{StaticResource MutedText}" />
+                    </StackPanel>
+
+                    <!-- Import Controls -->
+                    <Border Grid.Row="1" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="TCS Document" Style="{StaticResource FieldLabelText}" />
+                                <ComboBox ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" DisplayMemberPath="Name" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Template" Style="{StaticResource FieldLabelText}" />
+                                <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate}" DisplayMemberPath="TemplateName" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="Excel Workbook (.xlsx)" Style="{StaticResource FieldLabelText}" />
+                                <TextBox Text="{Binding SelectedWorkbookPath, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+
+                            <Button Grid.Column="6" Style="{StaticResource SecondaryButton}" Content="Browse..." VerticalAlignment="Bottom" Command="{Binding BrowseWorkbookCommand}" />
+                            <Button Grid.Column="8" Style="{StaticResource PrimaryButton}" Content="Import Workbook" VerticalAlignment="Bottom" Command="{Binding ImportWorkbookCommand}" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Revisions + Items + Diagnostics -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="260" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource CardBorder}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="Imported Revisions" Style="{StaticResource SectionTitleText}" />
+                                <DataGrid ItemsSource="{Binding TcsRevisions}" SelectedItem="{Binding SelectedTcsRevision}">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Rev" Binding="{Binding RevisionNumber}" Width="44" />
+                                        <DataGridTextColumn Header="File" Binding="{Binding SourceFileName}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </Border>
+
+                        <TabControl Grid.Column="2">
+                            <TabItem Header="TCS Items">
+                                <DataGrid ItemsSource="{Binding TcsItems}" SelectedItem="{Binding SelectedTcsItem}" Margin="4">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Row" Binding="{Binding SourceRowNumber}" Width="48" />
+                                        <DataGridTextColumn Header="TCS Key" Binding="{Binding TcsKey}" Width="110" />
+                                        <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" />
+                                        <DataGridTextColumn Header="Expected Result" Binding="{Binding ExpectedResult}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </TabItem>
+                            <TabItem Header="Import Diagnostics">
+                                <DataGrid ItemsSource="{Binding ImportDiagnostics}" Margin="4">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="75" />
+                                        <DataGridTextColumn Header="Code" Binding="{Binding Code}" Width="150" />
+                                        <DataGridTextColumn Header="Sheet" Binding="{Binding SheetName}" Width="90" />
+                                        <DataGridTextColumn Header="Row" Binding="{Binding RowNumber}" Width="50" />
+                                        <DataGridTextColumn Header="Column" Binding="{Binding ColumnName}" Width="110" />
+                                        <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </TabItem>
+                        </TabControl>
+                    </Grid>
+
+                    <!-- Quick ATC Creation Bar -->
+                    <Border Grid.Row="3" Style="{StaticResource CardBorder}" Margin="0,12,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Create ATC from selected item:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBox Grid.Column="2" Text="{Binding NewAtcKey, UpdateSourceTrigger=PropertyChanged}" ToolTip="ATC Key" />
+                            <TextBox Grid.Column="4" Text="{Binding NewAtcTitle, UpdateSourceTrigger=PropertyChanged}" ToolTip="ATC Title" />
+                            <TextBox Grid.Column="6" Text="{Binding NewAtcTargetRef, UpdateSourceTrigger=PropertyChanged}" ToolTip="Logical target reference" />
+                            <Button Grid.Column="8" Style="{StaticResource PrimaryButton}" Content="Create ATC" Command="{Binding CreateAtcFromItemCommand}" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- SECTION 2: Prepare & Execute -->
+                <Grid Visibility="{Binding SelectedSectionIndex, Converter={StaticResource EqualsToVisibility}, ConverterParameter=2}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                        <TextBlock Text="Prepare &amp; Execute Test Run" Style="{StaticResource PageTitleText}" Margin="0,0,0,4" />
+                        <TextBlock Text="Select a configuration and ATCs, validate pre-execution rules, and control execution (Draft → Ready → Running / Paused → Terminal)."
+                                   Style="{StaticResource MutedText}" />
+                    </StackPanel>
+
+                    <!-- State & Controls Bar -->
+                    <Border Grid.Row="1" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <StackPanel Margin="0,0,20,0">
+                                    <TextBlock Text="ACTIVE TEST RUN" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" />
+                                    <TextBlock Text="{Binding ActiveRunLabel}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </StackPanel>
+                                <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="6" Padding="10,4" Margin="0,0,10,0">
+                                    <TextBlock Text="{Binding ActiveRunStatusText}" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource AccentBrush}" />
+                                </Border>
+                                <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="6" Padding="10,4">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Outcome: " FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock Text="{Binding ActiveRunOutcomeText}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource SecondaryButton}" Content="Validate" Command="{Binding ValidateRunCommand}" Margin="0,0,6,0" />
+                                <Button Style="{StaticResource PrimaryButton}" Content="Start (Mock)" Command="{Binding StartExecutionCommand}" Margin="0,0,6,0" />
+                                <Button Style="{StaticResource SecondaryButton}" Content="Pause" Command="{Binding PauseExecutionCommand}" Margin="0,0,6,0" />
+                                <Button Style="{StaticResource SecondaryButton}" Content="Resume" Command="{Binding ResumeExecutionCommand}" Margin="0,0,6,0" />
+                                <Button Style="{StaticResource DangerButton}" Content="Stop" Command="{Binding StopExecutionCommand}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Setup + Validation/Logs -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="420" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource CardBorder}">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top">
+                                    <TextBlock Text="Run Preparation" Style="{StaticResource SectionTitleText}" />
+                                    <TextBlock Text="Run Name" Style="{StaticResource FieldLabelText}" />
+                                    <TextBox Text="{Binding NewRunName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+
+                                    <TextBlock Text="Test Configuration" Style="{StaticResource FieldLabelText}" />
+                                    <ComboBox ItemsSource="{Binding Configurations}" SelectedItem="{Binding SelectedConfiguration}" DisplayMemberPath="Name" Margin="0,0,0,8" />
+
+                                    <TextBlock Text="Failure Continuation Policy" Style="{StaticResource FieldLabelText}" />
+                                    <ComboBox ItemsSource="{Binding FailurePolicies}" SelectedItem="{Binding SelectedFailurePolicy}" Margin="0,0,0,8" />
+
+                                    <CheckBox Content="Simulate failure on first step (verify evidence &amp; FAIL handling)"
+                                              IsChecked="{Binding SimulateFailureOnFirstStep}"
+                                              Margin="0,0,0,10" />
+
+                                    <TextBlock Text="Select ATC Revisions" Style="{StaticResource FieldLabelText}" />
+                                </StackPanel>
+
+                                <Button DockPanel.Dock="Bottom"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Content="Create Draft Test Run"
+                                        Command="{Binding CreateDraftRunCommand}"
+                                        Margin="0,10,0,0" />
+
+                                <ListBox ItemsSource="{Binding AtcSelectionItems}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                      Content="{Binding DisplayLabel}" />
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+
+                        <Grid Grid.Column="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="190" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" Style="{StaticResource CardBorder}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="Validation Findings" Style="{StaticResource SectionTitleText}" />
+                                    <DataGrid ItemsSource="{Binding ValidationFindings}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="80" />
+                                            <DataGridTextColumn Header="Code" Binding="{Binding Code}" Width="150" />
+                                            <DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="120" />
+                                            <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Grid.Row="2" Style="{StaticResource CardBorder}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="Live Execution Log (Masked)" Style="{StaticResource SectionTitleText}" />
+                                    <ListBox ItemsSource="{Binding ExecutionLog}" FontFamily="Consolas" FontSize="11.5" />
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- SECTION 3: Results & Evidence -->
+                <Grid Visibility="{Binding SelectedSectionIndex, Converter={StaticResource EqualsToVisibility}, ConverterParameter=3}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right"
+                                Style="{StaticResource SecondaryButton}"
+                                Content="Refresh History"
+                                Command="{Binding RefreshHistoryCommand}"
+                                VerticalAlignment="Center" />
+                        <StackPanel>
+                            <TextBlock Text="Results &amp; Evidence History" Style="{StaticResource PageTitleText}" Margin="0,0,0,4" />
+                            <TextBlock Text="Inspect immutable Test Run outcomes, masked configuration/dataset snapshots, failures, and SHA-256 evidence integrity."
+                                       Style="{StaticResource MutedText}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="320" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Test Runs List -->
+                        <Border Grid.Column="0" Style="{StaticResource CardBorder}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="Test Runs" Style="{StaticResource SectionTitleText}" />
+                                <DataGrid ItemsSource="{Binding TestRuns}" SelectedItem="{Binding SelectedHistoryRun}">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="#" Binding="{Binding RunNumber}" Width="38" />
+                                        <DataGridTextColumn Header="Name" Binding="{Binding RunName}" Width="*" />
+                                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="88" />
+                                        <DataGridTextColumn Header="Outcome" Binding="{Binding Outcome}" Width="72" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Trace Detail -->
+                        <Grid Grid.Column="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="180" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" Style="{StaticResource SubtleCardBorder}" Margin="0,0,0,10">
+                                <TextBlock Text="{Binding SnapshotSummaryText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </Border>
+
+                            <Border Grid.Row="1" Style="{StaticResource CardBorder}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="Execution Attempts" Style="{StaticResource SectionTitleText}" />
+                                    <DataGrid ItemsSource="{Binding TraceAttempts}" SelectedItem="{Binding SelectedAttempt}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="ATC" Binding="{Binding AtcKey}" Width="120" />
+                                            <DataGridTextColumn Header="Dataset" Binding="{Binding DatasetKey}" Width="100" />
+                                            <DataGridTextColumn Header="Attempt" Binding="{Binding AttemptNumber}" Width="65" />
+                                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="90" />
+                                            <DataGridTextColumn Header="Summary" Binding="{Binding FailureSummary}" Width="*" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </DockPanel>
+                            </Border>
+
+                            <TabControl Grid.Row="3">
+                                <TabItem Header="Steps">
+                                    <DataGrid ItemsSource="{Binding TraceSteps}" Margin="4">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="#" Binding="{Binding StepSequence}" Width="40" />
+                                            <DataGridTextColumn Header="Action" Binding="{Binding ActionType}" Width="120" />
+                                            <DataGridTextColumn Header="Target" Binding="{Binding TargetReference}" Width="120" />
+                                            <DataGridTextColumn Header="State" Binding="{Binding ResultState}" Width="90" />
+                                            <DataGridTextColumn Header="Expected" Binding="{Binding ExpectedResult}" Width="*" />
+                                            <DataGridTextColumn Header="Actual" Binding="{Binding ActualResult}" Width="*" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </TabItem>
+
+                                <TabItem Header="Failures">
+                                    <DataGrid ItemsSource="{Binding TraceFailures}" Margin="4">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="140" />
+                                            <DataGridTextColumn Header="Code" Binding="{Binding Code}" Width="120" />
+                                            <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </TabItem>
+
+                                <TabItem Header="Evidence">
+                                    <DockPanel Margin="4">
+                                        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                                            <DockPanel Margin="0,0,0,6">
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                    <Button Style="{StaticResource PrimaryButton}" Content="Verify SHA-256" Command="{Binding VerifyEvidenceCommand}" Margin="0,0,6,0" />
+                                                    <Button Style="{StaticResource SecondaryButton}" Content="Open Folder" Command="{Binding OpenEvidenceFolderCommand}" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding EvidenceIntegrityStatus}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </DockPanel>
+                                            <TextBox Text="{Binding EvidencePreviewText}"
+                                                     IsReadOnly="True"
+                                                     Height="56"
+                                                     TextWrapping="Wrap"
+                                                     Visibility="{Binding EvidencePreviewText, Converter={StaticResource NonEmptyToVisibility}}" />
+                                        </StackPanel>
+
+                                        <DataGrid ItemsSource="{Binding TraceEvidence}" SelectedItem="{Binding SelectedEvidence}">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Type" Binding="{Binding EvidenceType}" Width="95" />
+                                                <DataGridTextColumn Header="Relative Path" Binding="{Binding RelativeFilePath}" Width="*" />
+                                                <DataGridTextColumn Header="SHA-256" Binding="{Binding FileHash}" Width="160" />
+                                                <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="*" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </DockPanel>
+                                </TabItem>
+                            </TabControl>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- Bottom Status Bar -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource HeaderBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderBrushColor}"
+                BorderThickness="0,1,0,0"
+                Padding="14,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="{Binding StatusMessage}"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasError}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding WorkspaceDbPath}"
+                           Style="{StaticResource MutedText}"
+                           VerticalAlignment="Center"
+                           Margin="16,0,0,0" />
+            </Grid>
+        </Border>
     </Grid>
 </Window>

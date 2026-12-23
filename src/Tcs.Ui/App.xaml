@@ -1,9 +1,18 @@
-﻿<Application x:Class="Tcs.Ui.App"
+<Application x:Class="Tcs.Ui.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:Tcs.Ui"
-             StartupUri="MainWindow.xaml">
+             xmlns:conv="clr-namespace:Tcs.Ui.Converters">
     <Application.Resources>
-         
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Theme/LightTheme.xaml" />
+                <ResourceDictionary Source="Theme/ControlStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <conv:EqualsToVisibilityConverter x:Key="EqualsToVisibility" />
+            <conv:NonEmptyStringToVisibilityConverter x:Key="NonEmptyToVisibility" />
+            <conv:NullToVisibilityConverter x:Key="NullToVisibility" />
+            <conv:NullToVisibilityConverter x:Key="NotNullToVisibility" Invert="True" />
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

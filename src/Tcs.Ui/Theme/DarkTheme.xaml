@@ -1,0 +1,42 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Base Surfaces -->
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#11151C" />
+    <SolidColorBrush x:Key="HeaderBackgroundBrush" Color="#171C26" />
+    <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#151A23" />
+    <SolidColorBrush x:Key="SidebarSelectedBrush" Color="#1E314D" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#1A202B" />
+    <SolidColorBrush x:Key="SurfaceAltBrush" Color="#202736" />
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#131822" />
+    <SolidColorBrush x:Key="BorderBrushColor" Color="#2C3545" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#262F3E" />
+
+    <!-- Typography -->
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#E8EDF5" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A7B3C6" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#7E8BA0" />
+
+    <!-- Brand / Accent -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#4B8DF8" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#66A0FF" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#1E314D" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#FFFFFF" />
+
+    <!-- Interactive Rows / Hover -->
+    <SolidColorBrush x:Key="RowHoverBrush" Color="#232B3B" />
+    <SolidColorBrush x:Key="RowSelectedBrush" Color="#263B5C" />
+    <SolidColorBrush x:Key="DisabledBackgroundBrush" Color="#212834" />
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#627084" />
+
+    <!-- Semantic Status Colors -->
+    <SolidColorBrush x:Key="SuccessBrush" Color="#4DD08D" />
+    <SolidColorBrush x:Key="SuccessBackgroundBrush" Color="#153226" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#F4C152" />
+    <SolidColorBrush x:Key="WarningBackgroundBrush" Color="#352B14" />
+    <SolidColorBrush x:Key="ErrorBrush" Color="#F87883" />
+    <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#3A1A20" />
+    <SolidColorBrush x:Key="InfoBrush" Color="#6EB2FF" />
+    <SolidColorBrush x:Key="InfoBackgroundBrush" Color="#172A42" />
+
+</ResourceDictionary>

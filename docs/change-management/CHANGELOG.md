@@ -9,7 +9,11 @@
   - `docs/architecture/ADAPTER_INTERFACE_CONTRACT.md` (**v0.1 → v0.2**) — `WEB` adapter type, lifecycle modes, updated baseline references, and revision history.
   - `docs/architecture/SQL_SCHEMA.md` (**v0.1 → v0.2**) — `'WEB'` in `adapter_type` `CHECK` constraints for `object_mappings`, `test_configurations`, and `test_runs` (`002_AddWebAdapterType.sql`).
   - `docs/implementation/TECHNOLOGY_STACK.md` (**v0.1 → v0.2**) — approved `Microsoft.Playwright` (`1.x`) and isolation boundary.
-  - `docs/implementation/IMPLEMENTATION_MILESTONES.md`, `IMPLEMENTATION_CHECKLISTS.md`, `IMPLEMENTATION_STATUS.md` — added **M5b — Web Adapter** (`PASS`, 74/74 tests).
+  - `docs/implementation/IMPLEMENTATION_MILESTONES.md`, `IMPLEMENTATION_CHECKLISTS.md`, `IMPLEMENTATION_STATUS.md` — added **M5b — Web Adapter** (`PASS`, 77/77 tests).
+- Resolved review issues **#7, #8, #9**:
+  - `docs/architecture/TEST_RUN_STATE_MACHINE.md` (**v0.4 → v0.5**) — clarified `RUNNING → PAUSED` takes effect at the next **Attempt boundary** so active Attempts finish atomically and I-12 holds strictly (**#7**).
+  - Separated external `CancellationToken` (`INTERRUPTED`) from deliberate `StopRequested` (`STOPPED`) in `TestExecutionEngine` (**#8**).
+  - Clarified `PlaywrightWebAdapter.RequestCancel()` step-boundary semantics, added `ResetCancel()`, and guarded `WEB_CANCELED` during Stop (**#9**).
 
 ## Rev 0.1 — 2026-08-17
 

@@ -906,8 +906,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void PauseActiveRun()
     {
         _activeControl?.RequestPause();
-        ExecutionLog.Add($"[{DateTime.Now:HH:mm:ss}] Pause requested (takes effect after current step/attempt boundary).");
-        SetStatus("Pause requested...");
+        ExecutionLog.Add($"[{DateTime.Now:HH:mm:ss}] Pause requested (takes effect after current ATC/Attempt finishes).");
+        SetStatus("Pausing after current ATC...");
         RaiseAllCanExecute();
     }
 

@@ -1,8 +1,11 @@
 # TCS Automation — Test Run State Machine (Detailed)
 
-**Version:** 0.4 — Approved Baseline
-**Status:** Behavioral design frozen. Not yet labeled Final v1.0 — will only be reopened if Domain Model v0.3 or the SQL DDL exposes a genuine contradiction, not for further stylistic refinement.
-**Baseline:** SRS v1.2 / Architecture v0.2 / Domain Model & Database Schema v0.2
+**Version:** 0.5 — Approved Baseline
+**Status:** Behavioral design frozen. Clarifies pause boundary to preserve I-12 without adding an Attempt-level `PAUSED` state (Issue #7).
+**Baseline:** SRS v1.3 / Architecture v0.3 / Domain Model & Database Schema v0.3
+
+**Changelog since v0.4:**
+- Clarified `RUNNING → PAUSED` (Sec 3.1, Sec 3.2): because `ExecutionAttempt` has no `PAUSED` state and I-12 requires zero `EXECUTING` Attempts while `PAUSED`, Pause takes effect at the next **Attempt boundary** (the active ATC/Attempt completes cleanly before the Test Run transitions to `PAUSED`). Engineers needing an immediate halt use **Stop** (which takes precedence over Pause).
 
 **Changelog since v0.3:**
 - Fixed `PAUSED → INTERRUPTED`: this row previously implied an in-flight Attempt is marked `INTERRUPTED`, which directly contradicted I-12 ("a `PAUSED` Test Run has zero `EXECUTING` Attempts"). Corrected: no Attempt is touched by this transition (Sec 3.1).
@@ -58,7 +61,7 @@ State changes flow **downward** — a Step Result can never unilaterally change 
 | `VALIDATION_FAILED` | `READY_FOR_VALIDATION` | Engineer fixes the issue and re-requests validation | — | — |
 | `READY` | `DRAFT` | Engineer edits anything affecting execution validity | See Sec 3.3 | Prior validation cycle marked stale, not deleted |
 | `READY` | `RUNNING` | Engineer starts execution | No edits since the last passing validation | Configuration snapshot frozen (Domain Model Sec 4.17); `Test Run ATC`/`Test Run Dataset` rows created |
-| `RUNNING` | `PAUSED` | Engineer pauses | Pause takes effect only at the next step boundary, and only if no Stop is pending (Sec 3.2) | — |
+| `RUNNING` | `PAUSED` | Engineer pauses | Pause takes effect at the next **Attempt boundary** (after the active ATC/Attempt finishes cleanly, keeping zero `EXECUTING` Attempts per I-12), and only if no Stop is pending (Sec 3.2) | — |
 | `PAUSED` | `RUNNING` | Engineer resumes | — | — |
 | `RUNNING` | `COMPLETED` | Every selected Attempt reaches `PASS`/`FAIL`/`BLOCKED` | No selected Attempt is `NOT_EXECUTED` | `completed_at` set; Outcome computed (Sec 4) |
 | `RUNNING` | `STOPPED` | Engineer deliberately stops (always takes precedence over a pending Pause, Sec 3.2), OR the run otherwise ends with ≥1 Attempt still `NOT_EXECUTED` | — | Currently-`EXECUTING` Attempt (if any) → Attempt-level `STOPPED`; its unstarted Step Results become terminal `NOT_EXECUTED`; other unstarted Attempts stay `NOT_EXECUTED`; `completed_at` set; Outcome computed |
@@ -70,15 +73,15 @@ State changes flow **downward** — a Step Result can never unilaterally change 
 
 ### 3.2 Pause and Stop timing/race rules
 
-A pause request is accepted immediately but does not take visible effect until the currently executing step reaches its own terminal state. This avoids a half-completed UI action being left undefined:
+A pause request is accepted immediately but does not take visible effect until the currently executing **Attempt (ATC)** finishes cleanly. This preserves atomic Attempt results, avoids leaving UI/target sessions half-completed during a pause, and keeps **I-12** strictly true without introducing an Attempt-level `PAUSED` state:
 
 ```
 RUNNING
   │
   │ pause requested  → pause_requested_at recorded
-  │ (Test Run remains RUNNING; UI shows "Pausing…")
+  │ (Test Run remains RUNNING; UI shows "Pausing after current ATC...")
   ▼
-current step finishes (PASS/FAIL/BLOCKED)
+current Attempt finishes (PASS/FAIL/BLOCKED)
   │
   │ pause_effective_at recorded
   ▼
@@ -330,5 +333,5 @@ This is required even in the single-user, single-PC V1 scope, because the UI thr
 
 ---
 
-**Status:** Test Run State Machine v0.4 — Approved Baseline / Candidate Final. Behavioral decisions are frozen.
+**Status:** Test Run State Machine v0.5 — Approved Baseline / Candidate Final. Behavioral decisions are frozen (Attempt-boundary pause preserves I-12, Issue #7).
 **Next artifact:** Domain Model v0.3 (add `parent_test_run_id`, validation history table, Test Run `outcome` field, run-scoped mapping resolution record), then Detailed SQL schema (DDL), then Adapter interface contract.

@@ -51,28 +51,48 @@ public sealed class SqliteSchemaMigrator
 
             var sql = ReadEmbeddedSql(_migrationAssembly, migration.ResourceName);
 
-            using var transaction = connection.BeginTransaction();
+            // SQLite ignores PRAGMA foreign_keys changes inside a transaction.
+            // Disable outside the transaction so table-rebuild migrations (e.g. CHECK updates)
+            // succeed cleanly, then verify full referential integrity before committing.
+            connection.Execute("PRAGMA foreign_keys = OFF;");
             try
             {
-                using (var cmd = connection.CreateCommand())
+                using var transaction = connection.BeginTransaction();
+                try
                 {
-                    cmd.Transaction = transaction;
-                    cmd.CommandText = sql;
-                    cmd.ExecuteNonQuery();
+                    using (var cmd = connection.CreateCommand())
+                    {
+                        cmd.Transaction = transaction;
+                        cmd.CommandText = sql;
+                        cmd.ExecuteNonQuery();
+                    }
+
+                    var fkViolations = connection.Query<dynamic>(
+                        "PRAGMA foreign_key_check;",
+                        transaction: transaction).ToList();
+                    if (fkViolations.Count > 0)
+                    {
+                        throw new InvalidOperationException(
+                            $"Migration '{migration.Version}_{migration.Name}' introduced {fkViolations.Count} foreign key violation(s).");
+                    }
+
+                    connection.Execute(
+                        "INSERT INTO schema_migrations (version, name) VALUES (@Version, @Name);",
+                        new { migration.Version, migration.Name },
+                        transaction);
+
+                    transaction.Commit();
+                    newlyApplied.Add(migration.Version);
                 }
-
-                connection.Execute(
-                    "INSERT INTO schema_migrations (version, name) VALUES (@Version, @Name);",
-                    new { migration.Version, migration.Name },
-                    transaction);
-
-                transaction.Commit();
-                newlyApplied.Add(migration.Version);
+                catch
+                {
+                    transaction.Rollback();
+                    throw;
+                }
             }
-            catch
+            finally
             {
-                transaction.Rollback();
-                throw;
+                connection.Execute("PRAGMA foreign_keys = ON;");
             }
         }
 

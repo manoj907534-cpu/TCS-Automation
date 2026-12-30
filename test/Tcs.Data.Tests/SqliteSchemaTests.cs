@@ -26,7 +26,7 @@ public class SqliteSchemaTests : IDisposable
         var migrator = new SqliteSchemaMigrator(_db);
 
         var firstRun = migrator.Migrate();
-        Assert.Equal(new[] { "001" }, firstRun);
+        Assert.Equal(new[] { "001", "002" }, firstRun);
 
         var secondRun = migrator.Migrate();
         Assert.Empty(secondRun);
@@ -311,6 +311,39 @@ public class SqliteSchemaTests : IDisposable
             var count = conn.QuerySingle<int>("SELECT COUNT(*) FROM projects WHERE id = 'proj-rb';");
             Assert.Equal(0, count);
         }
+    }
+
+    [Fact]
+    public void Migration002_AllowsWebAdapterType_AndRejectsUnknownAdapterType()
+    {
+        new SqliteSchemaMigrator(_db).Migrate();
+        using var conn = _db.OpenConnection();
+        SeedProjectAndTemplate(conn);
+
+        conn.Execute("""
+            INSERT INTO applications (id, project_id, name) VALUES ('app-web', 'proj-1', 'WebApp');
+            INSERT INTO application_versions (id, application_id, version) VALUES ('av-web', 'app-web', '1.0');
+            INSERT INTO targets (id, project_id, name, target_type) VALUES ('tgt-web', 'proj-1', 'Browser', 'WEB_BROWSER');
+            INSERT INTO object_mappings (id, project_id, atc_key, logical_object_key, adapter_type)
+            VALUES ('map-web', 'proj-1', 'ATC-WEB', 'btn_login', 'WEB');
+            INSERT INTO test_configurations (id, project_id, name, application_id, application_version_id, target_id, adapter_type)
+            VALUES ('cfg-web', 'proj-1', 'Web Config', 'app-web', 'av-web', 'tgt-web', 'WEB');
+            INSERT INTO test_runs (id, project_id, run_name, run_number, status, adapter_type, created_by)
+            VALUES ('run-web', 'proj-1', 'Web Run', 1, 'DRAFT', 'WEB', 'tester');
+            """);
+
+        Assert.Equal("WEB", conn.QuerySingle<string>("SELECT adapter_type FROM object_mappings WHERE id = 'map-web';"));
+        Assert.Equal("WEB", conn.QuerySingle<string>("SELECT adapter_type FROM test_configurations WHERE id = 'cfg-web';"));
+        Assert.Equal("WEB", conn.QuerySingle<string>("SELECT adapter_type FROM test_runs WHERE id = 'run-web';"));
+
+        Assert.Throws<SqliteException>(() => conn.Execute("""
+            INSERT INTO test_runs (id, project_id, run_name, run_number, status, adapter_type, created_by)
+            VALUES ('run-bad', 'proj-1', 'Bad Run', 2, 'DRAFT', 'UNKNOWN', 'tester');
+            """));
+
+        // Confirm foreign keys remain enforced after migration rebuild
+        var fkEnabled = conn.QuerySingle<int>("PRAGMA foreign_keys;");
+        Assert.Equal(1, fkEnabled);
     }
 
     private static void SeedProjectAndTemplate(System.Data.IDbConnection conn)

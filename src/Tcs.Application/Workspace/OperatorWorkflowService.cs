@@ -244,7 +244,13 @@ public sealed class OperatorWorkflowService
             targetId,
             projectId,
             targetName.Trim(),
-            adapterType == AdapterType.Windows ? "WINDOWS_DESKTOP" : "EMBEDDED_LINUX_QT",
+            adapterType switch
+            {
+                AdapterType.Windows => "WINDOWS_DESKTOP",
+                AdapterType.EmbeddedLinuxQt => "EMBEDDED_LINUX_QT",
+                AdapterType.Web => "WEB_BROWSER",
+                _ => throw new ArgumentOutOfRangeException(nameof(adapterType), adapterType, null)
+            },
             string.IsNullOrWhiteSpace(hostIdentifier) ? null : hostIdentifier.Trim()));
 
         var config = new TestConfigurationEntity(
@@ -335,9 +341,13 @@ public sealed class OperatorWorkflowService
         ArgumentNullException.ThrowIfNull(control);
 
         var adapter = adapterOverride ?? CreateConfiguredMockAdapter(session.PreparationData, simulateFailureOnFirstStep);
-        var adapterKind = session.PreparationData.AdapterType == AdapterType.EmbeddedLinuxQt
-            ? AdapterKind.EmbeddedLinuxQt
-            : AdapterKind.Windows;
+        var adapterKind = session.PreparationData.AdapterType switch
+        {
+            AdapterType.Windows => AdapterKind.Windows,
+            AdapterType.EmbeddedLinuxQt => AdapterKind.EmbeddedLinuxQt,
+            AdapterType.Web => AdapterKind.Web,
+            _ => throw new ArgumentOutOfRangeException(nameof(session.PreparationData.AdapterType))
+        };
 
         var connectionInfo = new ConnectionInfo(
             HostIdentifier: "local-mock",
@@ -451,9 +461,13 @@ public sealed class OperatorWorkflowService
         TestRunPreparationData data,
         bool simulateFailureOnFirstStep)
     {
-        var adapterKind = data.AdapterType == AdapterType.EmbeddedLinuxQt
-            ? AdapterKind.EmbeddedLinuxQt
-            : AdapterKind.Windows;
+        var adapterKind = data.AdapterType switch
+        {
+            AdapterType.Windows => AdapterKind.Windows,
+            AdapterType.EmbeddedLinuxQt => AdapterKind.EmbeddedLinuxQt,
+            AdapterType.Web => AdapterKind.Web,
+            _ => throw new ArgumentOutOfRangeException(nameof(data.AdapterType))
+        };
 
         var adapter = new MockTestTargetAdapter(adapterKind);
         var isFirstStep = true;

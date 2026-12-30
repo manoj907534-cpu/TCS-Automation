@@ -28,7 +28,8 @@ public enum ModuleType
 public enum AdapterType
 {
     Windows,
-    EmbeddedLinuxQt
+    EmbeddedLinuxQt,
+    Web
 }
 
 public enum FailureContinuationPolicy

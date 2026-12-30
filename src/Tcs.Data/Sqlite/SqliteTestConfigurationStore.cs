@@ -295,11 +295,17 @@ public sealed class SqliteTestConfigurationStore : ITestConfigurationStore
     {
         AdapterType.Windows => "WINDOWS",
         AdapterType.EmbeddedLinuxQt => "EMBEDDED_LINUX_QT",
+        AdapterType.Web => "WEB",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null)
     };
 
-    private static AdapterType ParseAdapterType(string value) =>
-        value == "EMBEDDED_LINUX_QT" ? AdapterType.EmbeddedLinuxQt : AdapterType.Windows;
+    private static AdapterType ParseAdapterType(string value) => value?.ToUpperInvariant() switch
+    {
+        "WINDOWS" => AdapterType.Windows,
+        "EMBEDDED_LINUX_QT" => AdapterType.EmbeddedLinuxQt,
+        "WEB" => AdapterType.Web,
+        _ => throw new InvalidOperationException($"Unsupported adapter type '{value}'.")
+    };
 
     private sealed record ConfigRow
     {

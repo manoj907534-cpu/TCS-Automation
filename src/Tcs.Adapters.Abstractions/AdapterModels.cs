@@ -6,7 +6,8 @@ namespace Tcs.Adapters.Abstractions;
 public enum AdapterKind
 {
     Windows,
-    EmbeddedLinuxQt
+    EmbeddedLinuxQt,
+    Web
 }
 
 public enum PreparationMode
@@ -24,6 +25,7 @@ public enum ActionType
     ApplicationLaunch,
     ApplicationAttach,
     Connect,
+    Navigate,
     Click,
     DoubleClick,
     RightClick,

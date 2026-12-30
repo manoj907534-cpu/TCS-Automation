@@ -601,6 +601,7 @@ public sealed class SqliteExecutionStore : IExecutionStore
     {
         AdapterType.Windows => "WINDOWS",
         AdapterType.EmbeddedLinuxQt => "EMBEDDED_LINUX_QT",
+        AdapterType.Web => "WEB",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null)
     };
 

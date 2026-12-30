@@ -331,7 +331,13 @@ public sealed class SqliteOperatorWorkspaceStore : IOperatorWorkspaceStore
         string targetLocator,
         string identificationMethod)
     {
-        var adapterSql = adapterType == AdapterType.EmbeddedLinuxQt ? "EMBEDDED_LINUX_QT" : "WINDOWS";
+        var adapterSql = adapterType switch
+        {
+            AdapterType.Windows => "WINDOWS",
+            AdapterType.EmbeddedLinuxQt => "EMBEDDED_LINUX_QT",
+            AdapterType.Web => "WEB",
+            _ => throw new ArgumentOutOfRangeException(nameof(adapterType), adapterType, null)
+        };
 
         using var uow = new SqliteUnitOfWork(_database);
         uow.BeginTransaction();
@@ -466,6 +472,7 @@ public sealed class SqliteOperatorWorkspaceStore : IOperatorWorkspaceStore
         {
             "WINDOWS" => AdapterType.Windows,
             "EMBEDDED_LINUX_QT" => AdapterType.EmbeddedLinuxQt,
+            "WEB" => AdapterType.Web,
             _ => throw new InvalidOperationException($"Unsupported adapter type '{value}'.")
         };
 

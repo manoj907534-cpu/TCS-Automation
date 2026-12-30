@@ -377,6 +377,33 @@ Copilot's PASS is not a substitute for this review.
 
 ---
 
+# 9a. M5b — Web Adapter Checklist
+
+### Automation
+
+- [ ] `Microsoft.Playwright` is isolated inside `Tcs.Adapters.Web`.
+- [ ] `WEB` adapter type added to `Tcs.Core`, `Tcs.Adapters.Abstractions`, SQLite migration, and stores.
+- [ ] `Navigate` action supported where declared in capabilities.
+- [ ] Browser launch/navigate (`AUTOMATIC`) and attach (`ALREADY_RUNNING` CDP) / `MANUAL` behaviors implemented.
+- [ ] Locator resolution (`css`, `xpath`, `role`, `testid`, `text`) reports `FOUND` / `CANDIDATE` / `NOT_FOUND`.
+- [ ] Actions, verifications, timeouts, health check, cancellation, and PNG screenshot evidence capture work.
+
+### Architecture & Safety
+
+- [ ] Core/Application contains no Playwright dependency.
+- [ ] Adapter reports factual `StepOutcome`s and never decides `PASS`/`FAIL`/`BLOCKED`.
+- [ ] No CAPTCHA or bot-check bypass logic is present.
+
+### Tests
+
+- [ ] Unit tests for locator parsing, outcome mapping, and lifecycle/error handling.
+- [ ] Schema migration test verifying `'WEB'` is accepted on `object_mappings`, `test_configurations`, and `test_runs` while preserving existing data.
+- [ ] Representative local HTML/web smoke test (when browser binaries are installed).
+
+**M5b Commit Gate:** Web Adapter builds, passes tests, and respects all Adapter Contract boundaries.
+
+---
+
 # 10. M6 — Evidence, Logs & Results Checklist
 
 ### Evidence

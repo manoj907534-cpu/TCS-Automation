@@ -1,6 +1,6 @@
 # TCS Automation — Technology Stack
 
-**Version:** 0.1
+**Version:** 0.2
 **Status:** Implementation Baseline
 **Baseline:** SRS v1.2 / Architecture v0.2 / Domain Model v0.3 / Test Run State Machine v0.4 / Adapter Interface Contract v0.1 / SQL Schema v0.1
 
@@ -21,6 +21,7 @@ Technology choices implement the approved architecture; they do not redefine the
 | Database | SQLite | 3.x | Approved |
 | Data Access | Dapper | 2.x | Approved |
 | Windows Automation | FlaUI / Windows UI Automation | 4.x / UIA3 | Approved |
+| Web / Browser Automation | Microsoft.Playwright | 1.x | Approved |
 | Serialization | System.Text.Json | .NET 8 | Approved |
 | Logging | Serilog | 4.x | Approved |
 | Dependency Injection | Microsoft.Extensions.DependencyInjection | .NET 8 | Approved |
@@ -42,6 +43,7 @@ Technology choices implement the approved architecture; they do not redefine the
 | Application / Orchestration | C# / .NET 8 |
 | Adapter Abstraction | C# interfaces defined by Adapter Interface Contract v0.1 |
 | Windows Adapter | FlaUI / Windows UI Automation |
+| Web Adapter | Microsoft.Playwright (Chromium / Firefox / WebKit) |
 | Embedded Linux/Qt Adapter | Adapter-specific implementation; mechanism intentionally deferred |
 | Data Layer | SQLite + Dapper |
 | Evidence Store | Local filesystem |
@@ -82,6 +84,12 @@ The SQL Schema v0.1 currently documents PostgreSQL syntax with SQLite adjustment
 
 The Core Engine must not depend directly on FlaUI APIs.
 
+### 4.4a Web / Browser Automation
+
+**Decision:** Microsoft.Playwright for .NET 8 (Chromium, Firefox, WebKit; headed or headless).
+
+**Reason:** Provides reliable auto-waiting, modern SPA/iframe/shadow DOM support, native PNG screenshot capture, and cross-platform execution on both Windows and Linux while keeping Playwright strictly isolated inside `Tcs.Adapters.Web`.
+
 ### 4.5 Embedded Linux / Qt Automation
 
 **Decision:** Defer the concrete automation mechanism.
@@ -98,12 +106,13 @@ Logging must respect the evidence/security rules and must not expose credentials
 
 The following boundaries are mandatory:
 
-1. Core/domain code must not depend on WPF, FlaUI, SQLite or other infrastructure-specific APIs.
+1. Core/domain code must not depend on WPF, FlaUI, Playwright, SQLite or other infrastructure-specific APIs.
 2. The Core Engine must use Adapter abstractions rather than directly calling an automation library.
 3. Database access must remain behind the Data Layer.
 4. Evidence storage must remain behind the Evidence Store abstraction.
 5. Embedded Linux/Qt automation technology must remain inside its adapter implementation.
 6. Technology-specific exceptions must be translated at the appropriate boundary into the error/fact model defined by the Adapter Contract.
+7. Web/browser automation (Playwright) must remain inside `Tcs.Adapters.Web`.
 
 ## 6. Version and Change Management
 
@@ -145,7 +154,7 @@ Only affected design documents should be versioned; a technology change does not
 
 ## 8. Deferred Decisions
 
-The following are intentionally not frozen in Technology Stack v0.1:
+The following are intentionally not frozen in Technology Stack v0.2:
 
 - Exact Embedded Linux/Qt automation framework/mechanism.
 - Final packaging/installer technology.
@@ -160,6 +169,10 @@ These may be selected during the corresponding implementation milestone without 
 Once this technology baseline is accepted, implementation should proceed against it. Technology choices should not be changed merely for preference; a change should be justified by a demonstrated technical requirement, compatibility problem, or significant implementation constraint.
 
 ## 10. Changelog
+
+### v0.2
+
+- Added `Microsoft.Playwright` (`1.x`) for Web / Browser automation isolated inside `Tcs.Adapters.Web`.
 
 ### v0.1
 

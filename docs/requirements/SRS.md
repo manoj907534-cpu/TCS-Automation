@@ -48,6 +48,7 @@ Mantis remains an external defect-management system. **V1 shall not integrate wi
 - Object identification, mapping, mapping revision and mapping recovery.
 - Adapter selection and capability validation.
 - Windows application automation.
+- Web application / website automation through a browser adapter.
 - Embedded Linux/Qt/Qt-QML automation through an applicable adapter.
 - Test Configuration and application/module/submodule version tracking.
 - Test Runs/Rounds.
@@ -133,6 +134,7 @@ The core shall use a technology-independent action/verification model. V1 logica
 
 - Launch/close/restart where supported.
 - Connect/disconnect.
+- Navigate (page/URL navigation where supported).
 - Click/double-click/right-click/hover.
 - Drag/drop and scroll.
 - Type/clear.
@@ -193,6 +195,16 @@ V1 shall support:
 - **Manual**
 
 Embedded Automatic remote application launch is **not required in V1**. It may be added later only when an approved remote-launch mechanism is explicitly configured and supported by the target adapter.
+
+### Web / Browser Applications
+
+V1 web adapter support shall provide:
+
+- **Automatic:** adapter launches a configured browser (Chromium, Firefox, or WebKit; headed or headless) and navigates to the configured base URL.
+- **Already Running:** adapter attaches to an existing reachable browser session (e.g., CDP endpoint) where supported.
+- **Manual:** engineer prepares the browser/session (e.g., interactive SSO/MFA) and explicitly continues.
+
+The web adapter shall not attempt to bypass CAPTCHAs, bot-detection gates, or interactive authentication challenges; when encountered, execution shall stop and report the condition.
 
 ## 11. Test Configuration and Version Traceability
 

@@ -5,6 +5,7 @@ An extensible V&V test automation framework intended to automate structured Test
 ## Target Environments
 
 - Windows desktop applications
+- Websites and web applications (browser adapter / Playwright)
 - Qt Widgets applications
 - Qt QML / Qt Quick applications
 - Embedded Qt / Qt QML applications running on target hardware

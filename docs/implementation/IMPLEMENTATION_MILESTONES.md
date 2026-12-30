@@ -33,6 +33,7 @@ A milestone is complete only when its checkpoint and exit criteria pass.
 | M3 | Adapter Framework | Adapter abstractions and Mock Adapter | 3–4 days |
 | M4 | Test Execution Engine | Execution orchestration and transactions | 4–6 days |
 | M5 | Windows Adapter | Windows UI automation | 4–6 days |
+| M5b | Web Adapter | Browser / web app automation (`Microsoft.Playwright`) | 3–5 days |
 | M6 | Evidence, Logs & Results | Evidence, failures, reporting data | 3–4 days |
 | M7 | TCS Import & Configuration | TCS/ATC/dataset import and configuration | 3–5 days |
 | M8 | Application UI | Main workflows and operator UI | 4–6 days |
@@ -228,6 +229,31 @@ Implement the first real target adapter using Windows UI automation.
 ### Exit Criteria
 
 **M5 PASS:** Representative real Windows TCS/ATC scenarios execute successfully through the Windows Adapter.
+
+## 9a. M5b — Web Adapter
+
+### Objective
+
+Implement browser/web-application automation using Microsoft Playwright behind the existing Adapter Interface Contract.
+
+### Implementation
+
+- `WEB` adapter type across Core, Adapter Abstractions, SQLite migration (`002_AddWebAdapterType.sql`), and stores.
+- Optional `Navigate` action in canonical `ActionType`.
+- `src/Tcs.Adapters.Web` (`net8.0`) isolating all `Microsoft.Playwright` references.
+- Browser launch/navigate (`AUTOMATIC`), CDP attach (`ALREADY_RUNNING`), and `MANUAL` modes.
+- Locator parsing (`css`, `xpath`, `role`, `testid`, `text`), factual `StepOutcome` mapping, cancellation, health check, and PNG screenshot evidence capture.
+
+### Checkpoint
+
+- Core/Application contain zero Playwright references.
+- Adapter reports factual `StepOutcome`s and never decides `PASS`/`FAIL`/`BLOCKED`.
+- Schema migration allows `'WEB'` while keeping existing rows intact.
+- Unit tests and locator/outcome/error tests pass cleanly.
+
+### Exit Criteria
+
+**M5b PASS:** Web Adapter builds, passes tests, and executes representative browser/HTML workflows through `ITestTargetAdapter`.
 
 ## 10. M6 — Evidence, Logs & Results
 

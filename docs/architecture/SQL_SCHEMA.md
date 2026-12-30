@@ -281,7 +281,7 @@ CREATE TABLE object_mappings (
     atc_key               TEXT NOT NULL,
     logical_object_key     TEXT NOT NULL,
     adapter_type          TEXT NOT NULL
-                               CHECK (adapter_type IN ('WINDOWS','EMBEDDED_LINUX_QT')),
+                               CHECK (adapter_type IN ('WINDOWS','EMBEDDED_LINUX_QT','WEB')),
     UNIQUE (project_id, atc_key, logical_object_key, adapter_type)
 );
 
@@ -318,7 +318,7 @@ CREATE TABLE test_configurations (
     application_version_id TEXT NOT NULL REFERENCES application_versions(id),
     target_id             TEXT NOT NULL REFERENCES targets(id),
     adapter_type          TEXT NOT NULL
-                               CHECK (adapter_type IN ('WINDOWS','EMBEDDED_LINUX_QT')),
+                               CHECK (adapter_type IN ('WINDOWS','EMBEDDED_LINUX_QT','WEB')),
     status                TEXT NOT NULL DEFAULT 'ACTIVE'
                                CHECK (status IN ('ACTIVE','RETIRED')),
     UNIQUE (project_id, name)
@@ -353,7 +353,7 @@ CREATE TABLE test_runs (
                              CHECK (outcome IS NULL OR outcome IN (
                                  'PASS','FAIL','BLOCKED','PARTIAL','NOT_EVALUATED')),
     adapter_type        TEXT NOT NULL
-                             CHECK (adapter_type IN ('WINDOWS','EMBEDDED_LINUX_QT')),
+                             CHECK (adapter_type IN ('WINDOWS','EMBEDDED_LINUX_QT','WEB')),
     failure_continuation_policy TEXT NOT NULL DEFAULT 'STOP'
                              CHECK (failure_continuation_policy IN ('CONTINUE','STOP')),
     created_by          TEXT NOT NULL,

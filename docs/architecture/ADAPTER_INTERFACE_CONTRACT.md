@@ -24,8 +24,9 @@ This split exists because of the project's core safety principle (State Machine 
 |---|---|---|
 | `WINDOWS` | Windows desktop application under test | UI controls (buttons, fields, labels, etc.) |
 | `EMBEDDED_LINUX_QT` | Embedded Linux/Qt board (e.g., Card-1..4, Controller) | QML/Qt widgets, plus hardware module state where applicable |
+| `WEB` | Website or web application under test | Browser DOM elements (CSS, XPath, ARIA role, test ID, text locators) |
 
-Both implement the identical interface defined below. Adapter-specific behavior lives entirely inside the adapter implementation and in the `target_locator`/`identification_method` payloads (Domain Model Sec 4.13) — never in a different method signature per adapter type. If a future adapter type is added (e.g., a web adapter), it implements this same interface; nothing here is Windows- or Qt-specific by design.
+All adapter types implement the identical interface defined below. Adapter-specific behavior lives entirely inside the adapter implementation and in the `target_locator`/`identification_method` payloads (Domain Model Sec 4.13) — never in a different method signature per adapter type. Any future adapter type implements this same interface.
 
 ## 4. Adapter Lifecycle
 
@@ -68,7 +69,7 @@ CapabilitySet {
     supported_action_types: [ActionType]      // e.g. CLICK, VERIFY_TEXT, SET_VALUE, WAIT, ...
     supports_screenshot_evidence: boolean
     supports_health_check: boolean
-    adapter_type: "WINDOWS" | "EMBEDDED_LINUX_QT"
+    adapter_type: "WINDOWS" | "EMBEDDED_LINUX_QT" | "WEB"
 }
 ```
 
@@ -76,9 +77,9 @@ CapabilitySet {
 
 `mode` is one of `ALREADY_RUNNING`, `MANUAL`, `AUTOMATIC` (SRS Sec 10). Behavior per mode:
 
-- **`ALREADY_RUNNING`** — adapter verifies the target application/process is already up and reachable; never launches or modifies it. Valid for both `WINDOWS` and `EMBEDDED_LINUX_QT` in V1.
-- **`MANUAL`** — adapter waits for the engineer to confirm the application is ready (a UI-level prompt orchestrated by the core engine, not the adapter itself); the adapter's role is limited to verifying reachability once signaled. Valid for both `WINDOWS` and `EMBEDDED_LINUX_QT` in V1 (SRS Sec 10, Architecture Sec 4.12).
-- **`AUTOMATIC`** — Windows-only in V1: adapter is permitted to launch the target application itself, given `applicationInfo` (executable path, arguments). Embedded remote launch is out of scope for V1.
+- **`ALREADY_RUNNING`** — adapter verifies the target application/process (or running browser session/CDP endpoint for `WEB`) is already up and reachable; never launches or modifies it. Valid for `WINDOWS`, `EMBEDDED_LINUX_QT`, and `WEB`.
+- **`MANUAL`** — adapter waits for the engineer to confirm the application/browser session is ready (a UI-level prompt orchestrated by the core engine, not the adapter itself); the adapter's role is limited to verifying reachability once signaled. Valid for `WINDOWS`, `EMBEDDED_LINUX_QT`, and `WEB` (SRS Sec 10, Architecture Sec 4.12 / 4.12a).
+- **`AUTOMATIC`** — valid for `WINDOWS` (launches the target executable) and `WEB` (launches a configured browser and navigates to the configured base URL). Embedded remote launch remains out of scope for V1.
 
 ```
 PrepareResult {

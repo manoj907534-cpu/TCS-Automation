@@ -159,6 +159,7 @@ The adapter contract provides logical operations such as:
 - `WaitForObject`, `WaitForState`, `WaitForText`.
 - `VerifyExists`, `VerifyVisible`, `VerifyText`, `VerifyValue`, `VerifyState`.
 - `CaptureEvidence`.
+- `Navigate` (browser/URI navigation where supported, e.g., Web Adapter).
 - `ConnectionHealthCheck`, `TargetReconnect`.
 
 These names form the initial canonical capability vocabulary. Parameters and exact implementation contracts will be finalized during detailed design.
@@ -178,6 +179,17 @@ V1 modes:
 Automatic remote application launch is not required unless an approved mechanism is explicitly available.
 
 The adapter shall not assume Ethernet alone provides Qt object inspection.
+
+### 4.12a Web Adapter
+
+Automates websites and web applications through a browser automation library (Microsoft Playwright) isolated inside `Tcs.Adapters.Web`.
+
+Supported modes:
+- Automatic (launch configured browser and navigate to base URL).
+- Already Running (attach to an existing reachable browser session/CDP endpoint where supported).
+- Manual (engineer prepares browser/session before continuing).
+
+Locator strategies (`css`, `xpath`, `role`, `testid`, `text`) stay inside `mapping_revisions` payloads, and screenshot capture maps directly to `EvidenceManager`. The adapter must never bypass CAPTCHAs or bot checks.
 
 ### 4.13 Result/History Manager
 
@@ -449,6 +461,7 @@ The following table provides high-level architecture coverage. Detailed verifica
 | Execution Orchestrator | FR-030–033, FR-060–066 |
 | Adapter API | FR-030–033, SRS Sec 8 |
 | Windows Adapter | SRS Sec 10 (Windows) |
+| Web Adapter | SRS Sec 10 (Web / Browser Applications), Architecture Sec 4.12a |
 | Embedded Qt Adapter | SRS Sec 10 (Embedded Linux / Qt), SRS Sec 16 |
 | Result/History Manager | FR-015, FR-052–054, FR-062–066, FR-070–071 |
 | Evidence Manager | FR-072–073 |

@@ -1,8 +1,8 @@
 # TCS Automation — Adapter Interface Contract
 
-**Version:** 0.1 — Design Draft
+**Version:** 0.2 — Approved Baseline
 **Status:** Approved Baseline
-**Baseline:** Architecture v0.2 / Domain Model & Database Schema v0.3 / Test Run State Machine v0.4 / SQL Schema (DDL) v0.1
+**Baseline:** Architecture v0.3 / Domain Model & Database Schema v0.3 / Test Run State Machine v0.4 / SQL Schema (DDL) v0.2
 
 ## 1. Purpose and Scope
 
@@ -247,5 +247,11 @@ Deferred to detailed design/implementation — consistent with what earlier docu
 
 ---
 
-**Status:** Adapter Interface Contract Draft v0.1 — ready for review.
-**Next step after review:** this is the last design artifact in the sequence (SRS → Architecture → Domain Model → State Machine → SQL DDL → Adapter Contract). Implementation (execution engine, Windows adapter, Embedded Linux/Qt adapter) can begin against this baseline.
+**Status:** Adapter Interface Contract v0.2 — approved baseline (includes `WINDOWS`, `EMBEDDED_LINUX_QT`, and `WEB`).
+
+## 13. Revision History
+
+| Version | Date | Summary |
+|---|---|---|
+| 0.2 | 2026-12-30 | Added `WEB` adapter type to Sec 3/4.2, defined `AUTOMATIC` / `ALREADY_RUNNING` / `MANUAL` browser lifecycle modes in Sec 4.3, and bumped baseline references to Architecture v0.3 / SQL Schema v0.2. |
+| 0.1 | 2026-08-19 | Initial approved baseline covering `WINDOWS` and `EMBEDDED_LINUX_QT`. |

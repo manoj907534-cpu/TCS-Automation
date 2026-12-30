@@ -1,8 +1,8 @@
 # TCS Automation — System Architecture
 
-**Version:** 0.2 — Architecture Draft  
+**Version:** 0.3 — Architecture Draft  
 **Status:** Working Draft  
-**Baseline:** SRS v1.2
+**Baseline:** SRS v1.3
 
 ## 1. Purpose
 
@@ -10,7 +10,7 @@ This document defines the high-level architecture for TCS Automation. The archit
 
 ## 2. Architectural Goals
 
-1. Keep the TCS/ATC model independent of Windows, Qt, or other automation technology.
+1. Keep the TCS/ATC model independent of Windows, Web, Qt, or other automation technology.
 2. Make adapters replaceable and capability-driven.
 3. Separate test definition, mapping, configuration, execution, results, evidence, audit and reporting.
 4. Never overwrite historical execution attempts.
@@ -23,41 +23,43 @@ This document defines the high-level architecture for TCS Automation. The archit
 
 ```text
                          ┌─────────────────────────────┐
-                         │       Presentation UI        │
+                         │       Presentation UI       │
                          │ Projects / TCS / ATC / Runs │
                          └──────────────┬──────────────┘
                                         │
                          ┌──────────────▼──────────────┐
                          │       Application Core      │
-                         │                              │
-                         │ Project Manager              │
-                         │ TCS Import & Validation      │
-                         │ ATC Manager                  │
-                         │ Mapping Manager              │
-                         │ Test Configuration Manager   │
-                         │ Test Run Manager             │
-                         │ Validation Engine            │
-                         │ Execution Orchestrator       │
-                         │ Result / History Manager     │
-                         │ Audit Manager                │
-                         │ Report Manager               │
+                         │                             │
+                         │ Project Manager             │
+                         │ TCS Import & Validation     │
+                         │ ATC Manager                 │
+                         │ Mapping Manager             │
+                         │ Test Configuration Manager  │
+                         │ Test Run Manager            │
+                         │ Validation Engine           │
+                         │ Execution Orchestrator      │
+                         │ Result / History Manager    │
+                         │ Audit Manager               │
+                         │ Report Manager              │
                          └──────────────┬──────────────┘
                                         │
                     ┌───────────────────┼───────────────────┐
                     │                   │                   │
-             ┌──────▼──────┐    ┌──────▼──────┐    ┌──────▼──────┐
+             ┌──────▼──────┐    ┌───────▼─────┐    ┌────────▼────┐
              │ Adapter API │    │ Data Layer  │    │ Evidence    │
              │             │    │             │    │ Store       │
              └──────┬──────┘    └─────────────┘    └─────────────┘
                     │
-             ┌──────┴───────────┐
-             │                  │
-      ┌──────▼──────┐    ┌──────▼─────────┐
-      │ Windows     │    │ Embedded Qt    │
-      │ Adapter     │    │ Adapter        │
-      └──────┬──────┘    └──────┬─────────┘
-             │                  │
-       Windows AUT       Ethernet → Linux/Qt Target
+         ┌──────────┼──────────────────┐
+         │          │                  │
+  ┌──────▼─────┐ ┌──▼──────────┐ ┌─────▼────────┐
+  │ Windows    │ │ Web         │ │ Embedded Qt  │
+  │ Adapter    │ │ Adapter     │ │ Adapter      │
+  │ (FlaUI)    │ │ (Playwright)│ │              │
+  └──────┬─────┘ └──┬──────────┘ └─────┬────────┘
+         │          │                  │
+   Windows AUT   Browser /       Ethernet → Linux/Qt Target
+                  Web App
 ```
 
 ## 4. Core Modules
@@ -493,4 +495,11 @@ The next architecture/design work shall define, in order:
 
 ---
 
-**Status:** Architecture Draft v0.2 — ready for focused review before detailed domain/database design.
+**Status:** Architecture Draft v0.3 — updated for Web / Browser Adapter (`M5b`).
+
+## 18. Revision History
+
+| Version | Date | Summary |
+|---|---|---|
+| 0.3 | 2026-12-30 | Added `Web Adapter (Playwright)` to Sec 3 architecture diagram, Sec 4.12a, `Navigate` canonical action, and Sec 16 traceability; bumped baseline to SRS v1.3. |
+| 0.2 | 2026-08-19 | Initial architecture baseline draft aligned with SRS v1.2. |

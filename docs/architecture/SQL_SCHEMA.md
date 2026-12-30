@@ -1,8 +1,11 @@
 # TCS Automation — SQL Schema (DDL)
 
-**Version:** 0.1 — Design Draft (revised in place per DDL-executability review; not bumped to v0.2)
+**Version:** 0.2 — Design Draft
 **Status:** Working Draft
-**Baseline:** Domain Model & Database Schema v0.3 / Test Run State Machine v0.4
+**Baseline:** Domain Model & Database Schema v0.3 / Test Run State Machine v0.4 / Adapter Interface Contract v0.2
+
+**Revisions in v0.2 (2026-12-30):**
+- **Added `'WEB'` to `adapter_type` `CHECK` constraints** on `object_mappings`, `test_configurations`, and `test_runs` (implemented via table-rebuild migration `002_AddWebAdapterType.sql`).
 
 **Revisions made within v0.1 (no version bump, per the standing decision to avoid churn on corrections):**
 - **Fixed two circular foreign keys that would have failed to execute as written.** `tcs_templates.current_revision_id → tcs_template_revisions` and `object_mappings.current_revision_id → mapping_revisions` each referenced a table that didn't exist yet at `CREATE TABLE` time. Resolved by removing `current_revision_id` from both tables entirely — "current revision" is now derived by query (`ORDER BY revision_number DESC LIMIT 1`), which was already documented as the preferred alternative in the original draft (Sec 4). This is genuinely simpler, not just a workaround.

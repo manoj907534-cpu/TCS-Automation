@@ -1,10 +1,10 @@
 # TCS Automation — Software Requirements Specification (SRS)
 
 **Document ID:** TCS-AUT-SRS  
-**Revision:** 1.2  
+**Revision:** 1.3  
 **Status:** Requirements Baseline Candidate  
 **Project:** TCS Automation  
-**Date:** 2026-08-19
+**Date:** 2026-12-30
 
 ---
 
@@ -94,6 +94,8 @@ Windows Test PC
  └─ Evidence Storage
           |
           +---- Windows AUT
+          |
+          +---- Browser / Playwright ---- Website / Web Application
           |
           +---- Ethernet ---- Embedded Linux / Qt Target
 ```
@@ -468,4 +470,11 @@ Re-execution shall never overwrite previous attempts. Each Test Run shall preser
 
 ---
 
-**Revision 1.2 incorporates the detailed review of the previous SRS draft and is the requirements baseline candidate for architecture work.**
+**Revision 1.3 adds Web / Browser application scope, the `Navigate` action, Web execution modes, and the updated Deployment Topology diagram (Sec 5.3).**
+
+## 28. Revision History
+
+| Revision | Date | Summary |
+|---|---|---|
+| 1.3 | 2026-12-30 | Added Web / Browser application automation scope (Sec 4.1), deployment topology entry (Sec 5.3), `Navigate` action (Sec 8), and Web execution modes + no-CAPTCHA-bypass rule (Sec 10). |
+| 1.2 | 2026-08-19 | Incorporated detailed review of the previous SRS draft; requirements baseline candidate for architecture work. |

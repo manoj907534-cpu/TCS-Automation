@@ -129,11 +129,20 @@ public sealed class WebAdapterTests
         Assert.False(unsupportedEvidence.Captured);
         Assert.Equal(FailureCategoryHint.ConfigurationFailure, unsupportedEvidence.Failure?.CategoryHint);
 
-        // Cancellation hint respected at step boundary
+        // Cancellation hint respected at step/identify boundaries (Contract v0.2 Sec 9.2)
         adapter.RequestCancel();
+        var canceledIdentify = await adapter.IdentifyObjectAsync("css=#btn", "CSS");
+        Assert.Equal(IdentificationOutcome.NotFound, canceledIdentify.Outcome);
+        Assert.Equal("WEB_CANCELED", canceledIdentify.Failure?.Code);
+
         var canceled = await adapter.ExecuteStepAsync(ActionType.Click, null, null, null, TimeSpan.FromSeconds(1));
         Assert.Equal(StepOutcome.AdapterError, canceled.Outcome);
+        Assert.Equal("WEB_CANCELED", canceled.Failure?.Code);
         Assert.False(canceled.VerificationPerformed);
+
+        adapter.ResetCancel();
+        var afterReset = await adapter.IdentifyObjectAsync("css=#btn", "CSS");
+        Assert.Equal("WEB_PAGE_CLOSED", afterReset.Failure?.Code);
 
         // Disconnect is safe and idempotent
         await adapter.DisconnectAsync();

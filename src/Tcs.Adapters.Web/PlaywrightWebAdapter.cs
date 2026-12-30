@@ -211,6 +211,16 @@ public sealed class PlaywrightWebAdapter : ITestTargetAdapter, IAsyncDisposable
         string identificationMethod,
         CancellationToken cancellationToken = default)
     {
+        if (_cancelRequested || cancellationToken.IsCancellationRequested)
+        {
+            return new IdentificationResult(
+                IdentificationOutcome.NotFound,
+                Failure: new FailureInfo(
+                    FailureCategoryHint.AutomationFailure,
+                    "Object identification canceled before starting.",
+                    Code: "WEB_CANCELED"));
+        }
+
         if (_page is null || _page.IsClosed)
         {
             return new IdentificationResult(
@@ -442,7 +452,14 @@ public sealed class PlaywrightWebAdapter : ITestTargetAdapter, IAsyncDisposable
         return Task.FromResult(new HealthStatus(true, $"Connected ({_page.Url})"));
     }
 
+    /// <summary>
+    /// Best-effort step-boundary cancellation hint (Adapter Interface Contract v0.2 Sec 9.2).
+    /// Any already in-flight Playwright call finishes cleanly within its timeout rather than
+    /// aborting mid-action; subsequent identification and step calls return cancellation without starting.
+    /// </summary>
     public void RequestCancel() => _cancelRequested = true;
+
+    public void ResetCancel() => _cancelRequested = false;
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {

@@ -498,6 +498,225 @@ public class TestExecutionEngineTests : IDisposable
         Assert.Equal("NOT_EXECUTED", steps[1].ResultState);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ExternalCancellationMidAttempt_TransitionsRunAndActiveAttemptToInterrupted()
+    {
+        var prep = new TestRunPreparationData(
+            "run-cancel-mid",
+            "proj-1",
+            "CancelMidAttempt",
+            15,
+            AdapterType.Windows,
+            FailureContinuationPolicy.Continue,
+            "tester",
+            new ConfigurationSnapshotData(null, null, null, "SM1.exe", "2.4.1", "{}", AdapterType.Windows, null, null, []),
+            [
+                new ExecutionAtcSelection(
+                    "atc-1", "ATC-001", 1, [],
+                    [
+                        new ExecutionStepDefinition(1, "VerifyText", "lbl_status", null, "Ready", 5000),
+                        new ExecutionStepDefinition(2, "Click", "btn_next", null, null, 5000)
+                    ]),
+                new ExecutionAtcSelection(
+                    "atc-2", "ATC-002", 2, [],
+                    [new ExecutionStepDefinition(1, "VerifyText", "lbl_status", null, "Ready", 5000)])
+            ]);
+
+        _engine.CreateDraft(prep);
+        _engine.ValidateRun(TestRunStatus.Draft, prep.TestRunId, false, "[]");
+
+        using var cts = new CancellationTokenSource();
+        var adapter = new CancelOnFirstStepAdapter(cts);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _engine.ExecuteAsync(
+            prep,
+            adapter,
+            new ConnectionInfo(),
+            new ApplicationInfo("SM1.exe"),
+            PreparationMode.AlreadyRunning,
+            (_, _) => new ResolvedStepMapping("map-1", "map-rev-strong", "{}", "UIA3", MappingConfidenceState.Strong),
+            cancellationToken: cts.Token));
+
+        using var uow = new SqliteUnitOfWork(_db);
+        var runs = new TestRunRepository(uow.Connection);
+        var run = runs.GetTestRunById("run-cancel-mid")!;
+        Assert.Equal("INTERRUPTED", run.Status);
+        Assert.Equal("PARTIAL", run.Outcome);
+
+        var attempts = runs.ListAttemptsByTestRun("run-cancel-mid");
+        Assert.Equal("INTERRUPTED", attempts[0].Status);
+        Assert.Equal("NOT_EXECUTED", attempts[1].Status);
+
+        var steps = runs.ListStepResultsByAttempt(attempts[0].Id);
+        Assert.Equal("PASS", steps[0].ResultState);
+        Assert.Equal("NOT_EXECUTED", steps[1].ResultState);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ExternalCancellationWhilePaused_TransitionsRunToInterruptedWithoutTouchingAttempts()
+    {
+        var prep = new TestRunPreparationData(
+            "run-cancel-paused",
+            "proj-1",
+            "CancelWhilePaused",
+            16,
+            AdapterType.Windows,
+            FailureContinuationPolicy.Continue,
+            "tester",
+            new ConfigurationSnapshotData(null, null, null, "SM1.exe", "2.4.1", "{}", AdapterType.Windows, null, null, []),
+            [
+                new ExecutionAtcSelection(
+                    "atc-1", "ATC-001", 1, [],
+                    [new ExecutionStepDefinition(1, "VerifyText", "lbl_status", null, "Ready", 5000)]),
+                new ExecutionAtcSelection(
+                    "atc-2", "ATC-002", 2, [],
+                    [new ExecutionStepDefinition(1, "VerifyText", "lbl_status", null, "Ready", 5000)])
+            ]);
+
+        _engine.CreateDraft(prep);
+        _engine.ValidateRun(TestRunStatus.Draft, prep.TestRunId, false, "[]");
+
+        var control = new ExecutionControl();
+        using var cts = new CancellationTokenSource();
+        var adapter = new PauseOnFirstStepAdapter(control);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _engine.ExecuteAsync(
+            prep,
+            adapter,
+            new ConnectionInfo(),
+            new ApplicationInfo("SM1.exe"),
+            PreparationMode.AlreadyRunning,
+            (_, _) => new ResolvedStepMapping("map-1", "map-rev-strong", "{}", "UIA3", MappingConfidenceState.Strong),
+            control: control,
+            cancellationToken: cts.Token,
+            onStatusChanged: status =>
+            {
+                if (status == TestRunStatus.Paused)
+                {
+                    cts.Cancel();
+                }
+            }));
+
+        using var uow = new SqliteUnitOfWork(_db);
+        var runs = new TestRunRepository(uow.Connection);
+        var run = runs.GetTestRunById("run-cancel-paused")!;
+        Assert.Equal("INTERRUPTED", run.Status);
+        Assert.Equal("PARTIAL", run.Outcome);
+
+        var attempts = runs.ListAttemptsByTestRun("run-cancel-paused");
+        Assert.Equal("PASS", attempts[0].Status);
+        Assert.Equal("NOT_EXECUTED", attempts[1].Status);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DeliberateStopWithWebCanceledCode_FinalizesAsStoppedNotBlocked()
+    {
+        var prep = new TestRunPreparationData(
+            "run-stop-web-cancel",
+            "proj-1",
+            "StopWithWebCancel",
+            17,
+            AdapterType.Web,
+            FailureContinuationPolicy.Continue,
+            "tester",
+            new ConfigurationSnapshotData(null, null, null, "https://example.local", "1.0", "{}", AdapterType.Web, null, null, []),
+            [
+                new ExecutionAtcSelection(
+                    "atc-1", "ATC-001", 1, [],
+                    [new ExecutionStepDefinition(1, "Click", "btn_ok", null, null, 5000)])
+            ]);
+
+        _engine.CreateDraft(prep);
+        _engine.ValidateRun(TestRunStatus.Draft, prep.TestRunId, false, "[]");
+
+        var control = new ExecutionControl();
+        var adapter = new WebCanceledOnIdentifyAdapter(control);
+
+        var summary = await _engine.ExecuteAsync(
+            prep,
+            adapter,
+            new ConnectionInfo(),
+            new ApplicationInfo("WebApp", "https://example.local"),
+            PreparationMode.Automatic,
+            (_, _) => new ResolvedStepMapping("map-1", "map-rev-strong", "css=#btn", "CSS", MappingConfidenceState.Strong),
+            control: control);
+
+        Assert.Equal(TestRunStatus.Stopped, summary.FinalStatus);
+        Assert.Equal(ExecutionAttemptStatus.Stopped, summary.Attempts[0].Status);
+        Assert.Null(summary.Attempts[0].FailureCategory);
+    }
+
+    private sealed class CancelOnFirstStepAdapter(CancellationTokenSource cts) : ITestTargetAdapter
+    {
+        public Task<ConnectResult> ConnectAsync(ConnectionInfo connectionInfo, CancellationToken cancellationToken = default)
+            => Task.FromResult(new ConnectResult(true, "mock-cancel"));
+        public Task<CapabilitySet> GetCapabilitiesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new CapabilitySet(AdapterKind.Windows, new HashSet<ActionType>(Enum.GetValues<ActionType>()), false, true));
+        public Task<PrepareResult> PrepareApplicationAsync(PreparationMode mode, ApplicationInfo applicationInfo, CancellationToken cancellationToken = default)
+            => Task.FromResult(new PrepareResult(true));
+        public Task<IdentificationResult> IdentifyObjectAsync(string targetLocator, string identificationMethod, CancellationToken cancellationToken = default)
+            => Task.FromResult(new IdentificationResult(IdentificationOutcome.Found, new ObjectRef("obj")));
+        public Task<StepExecutionResult> ExecuteStepAsync(ActionType actionType, ObjectRef? objectRef, IReadOnlyDictionary<string, string>? parameters, string? expectedResult, TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            cts.Cancel();
+            return Task.FromResult(new StepExecutionResult(StepOutcome.Match, true, 5, "Ready"));
+        }
+        public Task<EvidenceCaptureResult> CaptureEvidenceAsync(EvidenceType evidenceType, CancellationToken cancellationToken = default)
+            => Task.FromResult(new EvidenceCaptureResult(false));
+        public Task<HealthStatus> CheckHealthAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new HealthStatus(true));
+        public void RequestCancel() { }
+        public Task DisconnectAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class PauseOnFirstStepAdapter(ExecutionControl control) : ITestTargetAdapter
+    {
+        public Task<ConnectResult> ConnectAsync(ConnectionInfo connectionInfo, CancellationToken cancellationToken = default)
+            => Task.FromResult(new ConnectResult(true, "mock-pause"));
+        public Task<CapabilitySet> GetCapabilitiesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new CapabilitySet(AdapterKind.Windows, new HashSet<ActionType>(Enum.GetValues<ActionType>()), false, true));
+        public Task<PrepareResult> PrepareApplicationAsync(PreparationMode mode, ApplicationInfo applicationInfo, CancellationToken cancellationToken = default)
+            => Task.FromResult(new PrepareResult(true));
+        public Task<IdentificationResult> IdentifyObjectAsync(string targetLocator, string identificationMethod, CancellationToken cancellationToken = default)
+            => Task.FromResult(new IdentificationResult(IdentificationOutcome.Found, new ObjectRef("obj")));
+        public Task<StepExecutionResult> ExecuteStepAsync(ActionType actionType, ObjectRef? objectRef, IReadOnlyDictionary<string, string>? parameters, string? expectedResult, TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            control.RequestPause();
+            return Task.FromResult(new StepExecutionResult(StepOutcome.Match, true, 5, "Ready"));
+        }
+        public Task<EvidenceCaptureResult> CaptureEvidenceAsync(EvidenceType evidenceType, CancellationToken cancellationToken = default)
+            => Task.FromResult(new EvidenceCaptureResult(false));
+        public Task<HealthStatus> CheckHealthAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new HealthStatus(true));
+        public void RequestCancel() { }
+        public Task DisconnectAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class WebCanceledOnIdentifyAdapter(ExecutionControl control) : ITestTargetAdapter
+    {
+        public Task<ConnectResult> ConnectAsync(ConnectionInfo connectionInfo, CancellationToken cancellationToken = default)
+            => Task.FromResult(new ConnectResult(true, "mock-web-cancel"));
+        public Task<CapabilitySet> GetCapabilitiesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new CapabilitySet(AdapterKind.Web, new HashSet<ActionType>(Enum.GetValues<ActionType>()), false, true));
+        public Task<PrepareResult> PrepareApplicationAsync(PreparationMode mode, ApplicationInfo applicationInfo, CancellationToken cancellationToken = default)
+            => Task.FromResult(new PrepareResult(true));
+        public Task<IdentificationResult> IdentifyObjectAsync(string targetLocator, string identificationMethod, CancellationToken cancellationToken = default)
+        {
+            control.RequestStop(this);
+            return Task.FromResult(new IdentificationResult(
+                IdentificationOutcome.NotFound,
+                Failure: new FailureInfo(FailureCategoryHint.AutomationFailure, "Canceled", Code: "WEB_CANCELED")));
+        }
+        public Task<StepExecutionResult> ExecuteStepAsync(ActionType actionType, ObjectRef? objectRef, IReadOnlyDictionary<string, string>? parameters, string? expectedResult, TimeSpan timeout, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("Step should not run after canceled identification.");
+        public Task<EvidenceCaptureResult> CaptureEvidenceAsync(EvidenceType evidenceType, CancellationToken cancellationToken = default)
+            => Task.FromResult(new EvidenceCaptureResult(false));
+        public Task<HealthStatus> CheckHealthAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new HealthStatus(true));
+        public void RequestCancel() { }
+        public Task DisconnectAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     private sealed class FaultAfterFirstStepStore(IExecutionStore inner) : IExecutionStore
     {
         private int _stepWrites;

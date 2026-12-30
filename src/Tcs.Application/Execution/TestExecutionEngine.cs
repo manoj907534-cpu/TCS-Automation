@@ -274,7 +274,12 @@ public sealed class TestExecutionEngine
                 {
                     var attempt = attempts[index];
 
-                    if (haltRemaining || control.StopRequested || cancellationToken.IsCancellationRequested)
+                    if (cancellationToken.IsCancellationRequested && !control.StopRequested)
+                    {
+                        throw new OperationCanceledException("Test Run execution was canceled.", cancellationToken);
+                    }
+
+                    if (haltRemaining || control.StopRequested)
                     {
                         attemptSummaries.Add(new ExecutionAttemptSummary(
                             attempt.AttemptId,
@@ -295,6 +300,11 @@ public sealed class TestExecutionEngine
 
                         pauseRequestedRecorded = false;
                         currentRunStatus = pausedResult.RunStatus;
+
+                        if (cancellationToken.IsCancellationRequested && !control.StopRequested)
+                        {
+                            throw new OperationCanceledException("Test Run execution was canceled while paused.", cancellationToken);
+                        }
 
                         if (pausedResult.ShouldStop)
                         {
@@ -340,14 +350,17 @@ public sealed class TestExecutionEngine
                     activeTracker.MarkFinalized();
                     attemptSummaries.Add(summary);
 
+                    if (cancellationToken.IsCancellationRequested && !control.StopRequested)
+                    {
+                        throw new OperationCanceledException("Test Run execution was canceled.", cancellationToken);
+                    }
+
                     if (summary.Status == ExecutionAttemptStatus.Fail
                         && frozenData.FailureContinuationPolicy == FailureContinuationPolicy.Stop)
                     {
                         haltRemaining = true;
                     }
-                    else if (summary.Status == ExecutionAttemptStatus.Stopped
-                        || control.StopRequested
-                        || cancellationToken.IsCancellationRequested)
+                    else if (summary.Status == ExecutionAttemptStatus.Stopped || control.StopRequested)
                     {
                         haltRemaining = true;
                     }
@@ -525,12 +538,26 @@ public sealed class TestExecutionEngine
             ["TestRunId"] = testRunId
         });
 
-        await control.BeginPauseAndGetWaitTask(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await control.BeginPauseAndGetWaitTask(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!control.StopRequested)
+        {
+            // Keep RunStatus = PAUSED so the caller transitions PAUSED -> INTERRUPTED
+            // directly without marking any Attempt INTERRUPTED (State Machine I-12).
+            return (TestRunStatus.Paused, false);
+        }
 
-        if (control.StopRequested || cancellationToken.IsCancellationRequested)
+        if (control.StopRequested)
         {
             // Keep status as PAUSED so the caller transitions PAUSED -> STOPPED directly.
             return (TestRunStatus.Paused, true);
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return (TestRunStatus.Paused, false);
         }
 
         _store.TryTransitionTestRunStatus(
@@ -641,7 +668,12 @@ public sealed class TestExecutionEngine
 
         foreach (var step in orderedSteps)
         {
-            if (control.StopRequested || cancellationToken.IsCancellationRequested)
+            if (cancellationToken.IsCancellationRequested && !control.StopRequested)
+            {
+                throw new OperationCanceledException("Execution canceled mid-attempt.", cancellationToken);
+            }
+
+            if (control.StopRequested)
             {
                 stoppedMidAttempt = true;
                 break;
@@ -760,6 +792,17 @@ public sealed class TestExecutionEngine
                 }
                 else if (identified.Outcome == IdentificationOutcome.NotFound || identified.MatchedObjectRef is null)
                 {
+                    if (cancellationToken.IsCancellationRequested && !control.StopRequested)
+                    {
+                        throw new OperationCanceledException("Object identification canceled.", cancellationToken);
+                    }
+
+                    if (control.StopRequested && string.Equals(identified.Failure?.Code, "WEB_CANCELED", StringComparison.Ordinal))
+                    {
+                        stoppedMidAttempt = true;
+                        break;
+                    }
+
                     var failCategory = identified.Failure?.CategoryHint == FailureCategoryHint.AutomationFailure
                         ? FailureCategory.AutomationFailure
                         : FailureCategory.MappingException;
@@ -826,6 +869,10 @@ public sealed class TestExecutionEngine
                     timeout,
                     cancellationToken).ConfigureAwait(false);
             }
+            catch (OperationCanceledException) when (!control.StopRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 execResult = new StepExecutionResult(
@@ -833,6 +880,18 @@ public sealed class TestExecutionEngine
                     VerificationPerformed: false,
                     DurationMs: (long)(_timeProvider.GetUtcNow() - stepStartedAt).TotalMilliseconds,
                     Failure: new FailureInfo(FailureCategoryHint.AutomationFailure, ex.Message, TechnicalDetails: ex.ToString()));
+            }
+
+            if (cancellationToken.IsCancellationRequested && !control.StopRequested &&
+                string.Equals(execResult.Failure?.Code, "WEB_CANCELED", StringComparison.Ordinal))
+            {
+                throw new OperationCanceledException("Step execution canceled.", cancellationToken);
+            }
+
+            if (control.StopRequested && string.Equals(execResult.Failure?.Code, "WEB_CANCELED", StringComparison.Ordinal))
+            {
+                stoppedMidAttempt = true;
+                break;
             }
 
             var mapped = StepOutcomeMapper.Map(execResult);

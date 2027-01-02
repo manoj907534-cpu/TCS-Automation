@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using Serilog;
 using Tcs.Adapters.Web;
-#if NET8_0_WINDOWS
+#if WINDOWS
 using Tcs.Adapters.Windows;
 #endif
 using Tcs.Application.Execution;
@@ -109,7 +109,7 @@ public sealed class TcsWorkspaceContext : IDisposable
             adapterFactory: adapterType => adapterType switch
             {
                 AdapterType.Web => new PlaywrightWebAdapter(),
-#if NET8_0_WINDOWS
+#if WINDOWS
                 AdapterType.Windows => new WindowsUia3Adapter(),
 #endif
                 _ => null

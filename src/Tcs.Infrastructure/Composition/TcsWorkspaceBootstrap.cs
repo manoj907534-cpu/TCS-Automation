@@ -1,9 +1,11 @@
 using System;
 using System.IO;
 using Serilog;
+using Tcs.Adapters.Web;
 using Tcs.Application.Execution;
 using Tcs.Application.Import;
 using Tcs.Application.Workspace;
+using Tcs.Core.Domain;
 using Tcs.Data.Sqlite;
 using Tcs.Evidence;
 using Tcs.Infrastructure.Import;
@@ -13,7 +15,7 @@ namespace Tcs.Infrastructure.Composition;
 
 /// <summary>
 /// Single composition root for the desktop application so Tcs.Ui stays decoupled from
-/// SQLite, Dapper, ClosedXML, Serilog, and filesystem evidence internals.
+/// SQLite, Dapper, ClosedXML, Serilog, Playwright, and filesystem evidence internals.
 /// </summary>
 public sealed class TcsWorkspaceContext : IDisposable
 {
@@ -100,7 +102,12 @@ public sealed class TcsWorkspaceContext : IDisposable
             configurationStore,
             importService,
             executionEngine,
-            evidenceStore);
+            evidenceStore,
+            adapterFactory: adapterType => adapterType switch
+            {
+                AdapterType.Web => new PlaywrightWebAdapter(),
+                _ => null
+            });
 
         return new TcsWorkspaceContext(
             workspaceDirectory,

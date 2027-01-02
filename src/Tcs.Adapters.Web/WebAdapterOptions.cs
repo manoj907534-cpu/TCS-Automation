@@ -20,12 +20,14 @@ public sealed record WebAdapterOptions(
     bool Headless,
     string? BaseUrl,
     string? CdpEndpointUrl,
-    int DefaultTimeoutMs)
+    int DefaultTimeoutMs,
+    string? ExecutablePath = null)
 {
     public const string BrowserProperty = "browser";
     public const string HeadlessProperty = "headless";
     public const string CdpUrlProperty = "cdpUrl";
     public const string TimeoutMsProperty = "timeoutMs";
+    public const string ExecutablePathProperty = "executablePath";
 
     public static WebAdapterOptions FromConnectionInfo(ConnectionInfo connectionInfo)
     {
@@ -56,6 +58,7 @@ public sealed record WebAdapterOptions(
         }
 
         var cdpUrl = TryGet(props, CdpUrlProperty);
+        var executablePath = TryGet(props, ExecutablePathProperty);
         var baseUrl = string.IsNullOrWhiteSpace(connectionInfo.HostIdentifier)
             ? null
             : connectionInfo.HostIdentifier.Trim();
@@ -65,7 +68,8 @@ public sealed record WebAdapterOptions(
             headless,
             baseUrl,
             string.IsNullOrWhiteSpace(cdpUrl) ? null : cdpUrl.Trim(),
-            timeoutMs);
+            timeoutMs,
+            string.IsNullOrWhiteSpace(executablePath) ? null : executablePath.Trim());
     }
 
     public static bool TryValidateUrl(string? candidate, out Uri? uri)

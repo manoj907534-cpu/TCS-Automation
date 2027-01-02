@@ -484,7 +484,7 @@
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Style="{StaticResource SecondaryButton}" Content="Validate" Command="{Binding ValidateRunCommand}" Margin="0,0,6,0" />
-                                <Button Style="{StaticResource PrimaryButton}" Content="Start (Mock)" Command="{Binding StartExecutionCommand}" Margin="0,0,6,0" />
+                                <Button Style="{StaticResource PrimaryButton}" Content="{Binding StartButtonText}" Command="{Binding StartExecutionCommand}" Margin="0,0,6,0" />
                                 <Button Style="{StaticResource SecondaryButton}" Content="Pause" Command="{Binding PauseExecutionCommand}" Margin="0,0,6,0" />
                                 <Button Style="{StaticResource SecondaryButton}" Content="Resume" Command="{Binding ResumeExecutionCommand}" Margin="0,0,6,0" />
                                 <Button Style="{StaticResource DangerButton}" Content="Stop" Command="{Binding StopExecutionCommand}" />
@@ -502,38 +502,72 @@
 
                         <Border Grid.Column="0" Style="{StaticResource CardBorder}">
                             <DockPanel>
-                                <StackPanel DockPanel.Dock="Top">
-                                    <TextBlock Text="Run Preparation" Style="{StaticResource SectionTitleText}" />
-                                    <TextBlock Text="Run Name" Style="{StaticResource FieldLabelText}" />
-                                    <TextBox Text="{Binding NewRunName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
-
-                                    <TextBlock Text="Test Configuration" Style="{StaticResource FieldLabelText}" />
-                                    <ComboBox ItemsSource="{Binding Configurations}" SelectedItem="{Binding SelectedConfiguration}" DisplayMemberPath="Name" Margin="0,0,0,8" />
-
-                                    <TextBlock Text="Failure Continuation Policy" Style="{StaticResource FieldLabelText}" />
-                                    <ComboBox ItemsSource="{Binding FailurePolicies}" SelectedItem="{Binding SelectedFailurePolicy}" Margin="0,0,0,8" />
-
-                                    <CheckBox Content="Simulate failure on first step (verify evidence &amp; FAIL handling)"
-                                              IsChecked="{Binding SimulateFailureOnFirstStep}"
-                                              Margin="0,0,0,10" />
-
-                                    <TextBlock Text="Select ATC Revisions" Style="{StaticResource FieldLabelText}" />
-                                </StackPanel>
-
                                 <Button DockPanel.Dock="Bottom"
                                         Style="{StaticResource PrimaryButton}"
                                         Content="Create Draft Test Run"
                                         Command="{Binding CreateDraftRunCommand}"
                                         Margin="0,10,0,0" />
 
-                                <ListBox ItemsSource="{Binding AtcSelectionItems}">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                      Content="{Binding DisplayLabel}" />
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel>
+                                        <TextBlock Text="Run Preparation" Style="{StaticResource SectionTitleText}" />
+                                        <TextBlock Text="Run Name" Style="{StaticResource FieldLabelText}" />
+                                        <TextBox Text="{Binding NewRunName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+
+                                        <TextBlock Text="Test Configuration" Style="{StaticResource FieldLabelText}" />
+                                        <ComboBox ItemsSource="{Binding Configurations}" SelectedItem="{Binding SelectedConfiguration}" DisplayMemberPath="Name" Margin="0,0,0,8" />
+
+                                        <TextBlock Text="Failure Continuation Policy" Style="{StaticResource FieldLabelText}" />
+                                        <ComboBox ItemsSource="{Binding FailurePolicies}" SelectedItem="{Binding SelectedFailurePolicy}" Margin="0,0,0,8" />
+
+                                        <CheckBox Content="Use real adapter (Playwright for Web configs)"
+                                                  IsChecked="{Binding UseRealAdapter}"
+                                                  Margin="0,0,0,6" />
+
+                                        <StackPanel Margin="12,0,0,8"
+                                                    Visibility="{Binding ShowWebExecutionOptions, Converter={StaticResource EqualsToVisibility}, ConverterParameter=True}">
+                                            <TextBlock Text="Target URL (http / https / file)" Style="{StaticResource FieldLabelText}" />
+                                            <TextBox Text="{Binding WebTargetUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+
+                                            <Grid Margin="0,0,0,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="8" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="Browser" Style="{StaticResource FieldLabelText}" />
+                                                    <ComboBox ItemsSource="{Binding WebBrowsers}" SelectedItem="{Binding SelectedWebBrowser}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Mode" Style="{StaticResource FieldLabelText}" />
+                                                    <ComboBox ItemsSource="{Binding PreparationModes}" SelectedItem="{Binding SelectedPreparationMode}" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <CheckBox Content="Headless browser"
+                                                      IsChecked="{Binding WebHeadless}"
+                                                      Margin="0,0,0,6" />
+
+                                            <TextBlock Text="CDP Endpoint (optional; AlreadyRunning / Manual)" Style="{StaticResource FieldLabelText}" />
+                                            <TextBox Text="{Binding WebCdpEndpointUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+
+                                        <CheckBox Content="Simulate failure on first step (Mock mode only)"
+                                                  IsChecked="{Binding SimulateFailureOnFirstStep}"
+                                                  Margin="0,0,0,10" />
+
+                                        <TextBlock Text="Select ATC Revisions" Style="{StaticResource FieldLabelText}" />
+                                        <ListBox ItemsSource="{Binding AtcSelectionItems}" MaxHeight="160">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                              Content="{Binding DisplayLabel}" />
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </StackPanel>
+                                </ScrollViewer>
                             </DockPanel>
                         </Border>
 

@@ -70,6 +70,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _newRunName = "Operator Run";
     private FailureContinuationPolicy _selectedFailurePolicy = FailureContinuationPolicy.Continue;
     private bool _simulateFailureOnFirstStep;
+    private bool _useRealAdapter;
+    private string _webTargetUrl = "https://example.com";
+    private string _selectedWebBrowser = "chromium";
+    private bool _webHeadless = true;
+    private string _webCdpEndpointUrl = string.Empty;
+    private PreparationMode _selectedPreparationMode = PreparationMode.Automatic;
     private PreparedRunSession? _activeSession;
     private ExecutionControl? _activeControl;
     private TestRunStatus _activeRunStatus = TestRunStatus.Draft;
@@ -105,6 +111,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         AdapterTypes = new ObservableCollection<AdapterType>(Enum.GetValues<AdapterType>());
         FailurePolicies = new ObservableCollection<FailureContinuationPolicy>(Enum.GetValues<FailureContinuationPolicy>());
+        WebBrowsers = new ObservableCollection<string>(["chromium", "firefox", "webkit"]);
+        PreparationModes = new ObservableCollection<PreparationMode>(Enum.GetValues<PreparationMode>());
 
         // Navigation & theme commands
         SelectSectionCommand = new RelayCommand(p =>
@@ -184,6 +192,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     // Collections
     public ObservableCollection<AdapterType> AdapterTypes { get; }
     public ObservableCollection<FailureContinuationPolicy> FailurePolicies { get; }
+    public ObservableCollection<string> WebBrowsers { get; }
+    public ObservableCollection<PreparationMode> PreparationModes { get; }
     public ObservableCollection<ProjectSummary> Projects { get; } = [];
     public ObservableCollection<TemplateOption> Templates { get; } = [];
     public ObservableCollection<TcsDocument> Documents { get; } = [];
@@ -366,6 +376,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _selectedConfiguration, value))
             {
+                OnPropertyChanged(nameof(ShowWebExecutionOptions));
+                OnPropertyChanged(nameof(StartButtonText));
                 RaiseAllCanExecute();
             }
         }
@@ -480,6 +492,57 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         get => _simulateFailureOnFirstStep;
         set => SetProperty(ref _simulateFailureOnFirstStep, value);
+    }
+
+    public bool UseRealAdapter
+    {
+        get => _useRealAdapter;
+        set
+        {
+            if (SetProperty(ref _useRealAdapter, value))
+            {
+                OnPropertyChanged(nameof(ShowWebExecutionOptions));
+                OnPropertyChanged(nameof(StartButtonText));
+            }
+        }
+    }
+
+    public bool ShowWebExecutionOptions =>
+        UseRealAdapter && SelectedConfiguration?.AdapterType == AdapterType.Web;
+
+    public string StartButtonText =>
+        !UseRealAdapter
+            ? "Start (Mock)"
+            : (SelectedConfiguration?.AdapterType == AdapterType.Web ? "Start (Web)" : "Start (Real)");
+
+    public string WebTargetUrl
+    {
+        get => _webTargetUrl;
+        set => SetProperty(ref _webTargetUrl, value);
+    }
+
+    public string SelectedWebBrowser
+    {
+        get => _selectedWebBrowser;
+        set => SetProperty(ref _selectedWebBrowser, value);
+    }
+
+    public bool WebHeadless
+    {
+        get => _webHeadless;
+        set => SetProperty(ref _webHeadless, value);
+    }
+
+    public string WebCdpEndpointUrl
+    {
+        get => _webCdpEndpointUrl;
+        set => SetProperty(ref _webCdpEndpointUrl, value);
+    }
+
+    public PreparationMode SelectedPreparationMode
+    {
+        get => _selectedPreparationMode;
+        set => SetProperty(ref _selectedPreparationMode, value);
     }
 
     public string ActiveRunLabel =>
@@ -867,11 +930,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             var session = _activeSession;
             var control = _activeControl;
-            var simulateFail = SimulateFailureOnFirstStep;
+            var options = new ExecutionOptions(
+                UseRealAdapter: UseRealAdapter,
+                TargetUrl: WebTargetUrl,
+                Browser: SelectedWebBrowser,
+                Headless: WebHeadless,
+                CdpEndpointUrl: WebCdpEndpointUrl,
+                PreparationMode: UseRealAdapter ? SelectedPreparationMode : null,
+                SimulateFailureOnFirstStep: SimulateFailureOnFirstStep);
 
-            var summary = await Task.Run(() => _workflow.ExecuteWithMockAdapterAsync(
+            var summary = await Task.Run(() => _workflow.ExecuteRunAsync(
                 session,
                 control,
+                options,
                 onStatusChanged: status => _dispatchToUi(() =>
                 {
                     _activeSession = _activeSession is null ? null : _activeSession with { CurrentStatus = status };
@@ -881,8 +952,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 onLog: message => _dispatchToUi(() =>
                 {
                     ExecutionLog.Add($"[{DateTime.Now:HH:mm:ss}] {message}");
-                }),
-                simulateFailureOnFirstStep: simulateFail));
+                })));
 
             _activeSession = _activeSession with { CurrentStatus = summary.FinalStatus };
             ActiveRunStatus = summary.FinalStatus;

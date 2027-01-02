@@ -665,7 +665,11 @@ public sealed class PlaywrightWebAdapter : ITestTargetAdapter, IAsyncDisposable
 
     private static async Task<IBrowser> LaunchBrowserAsync(IPlaywright playwright, WebAdapterOptions options)
     {
-        var launchOptions = new BrowserTypeLaunchOptions { Headless = options.Headless };
+        var launchOptions = new BrowserTypeLaunchOptions
+        {
+            Headless = options.Headless,
+            ExecutablePath = options.ExecutablePath
+        };
         return options.Browser switch
         {
             WebBrowserEngine.Chromium => await playwright.Chromium.LaunchAsync(launchOptions).ConfigureAwait(false),

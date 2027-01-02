@@ -224,6 +224,231 @@ public sealed class OperatorWorkflowAndThemeTests : IDisposable
         Assert.True(missing.Count == 0, $"DynamicResource key(s) missing from Light/Dark themes: {string.Join(", ", missing)}");
     }
 
+    [Fact]
+    public async Task WebExecutionWiring_PassesOptionsToAdapter_AndRejectsUnregisteredWindowsRealAdapter()
+    {
+        using var context = TcsWorkspaceContext.Initialize(_tempDir);
+        var wf = context.WorkflowService;
+
+        Assert.True(wf.HasRealAdapter(AdapterType.Web));
+        Assert.False(wf.HasRealAdapter(AdapterType.Windows));
+        Assert.False(wf.HasRealAdapter(AdapterType.EmbeddedLinuxQt));
+
+        var project = wf.CreateProject("PRJ-WEB", "Web Wiring Test", null, "tester");
+        var template = wf.CreateDefaultTemplate(project.Id, "Default Template", "tester");
+        var doc = wf.CreateDocument(project.Id, "TCS-WEB", "Web TCS", null, "tester");
+        var xlsxPath = CreateSyntheticWorkbook("web.xlsx");
+        var importResult = wf.ImportWorkbook(doc.Id, template.LatestRevisionId, xlsxPath, "tester");
+        var items = wf.ListItems(importResult.CreatedRevision!.Id);
+
+        var atc = wf.CreateAtcFromTcsItem(
+            importResult.CreatedRevision.Id,
+            items[0].Id,
+            "ATC-WEB-1",
+            "Verify Web Page",
+            "tester",
+            [
+                new AtcStepDefinition(
+                    Guid.NewGuid().ToString("N"),
+                    1,
+                    "Click",
+                    "#btn-go",
+                    null,
+                    "OK",
+                    5000)
+            ]);
+
+        var webConfig = wf.CreateQuickConfiguration(project.Id, "Web Config", "MyWebApp", "1.0.0", "Browser", AdapterType.Web);
+        var webSession = wf.CreateDraftRun(project.Id, webConfig.Id, "Web Wiring Run", FailureContinuationPolicy.Stop, "tester", [atc.Id]);
+        webSession = wf.ValidateDraftRun(webSession);
+
+        var recordingAdapter = new RecordingWebAdapter();
+        var options = new Tcs.Application.Workspace.ExecutionOptions(
+            UseRealAdapter: true,
+            TargetUrl: "https://example.local/app",
+            Browser: "firefox",
+            Headless: false,
+            CdpEndpointUrl: "http://127.0.0.1:9222",
+            PreparationMode: Tcs.Adapters.Abstractions.PreparationMode.AlreadyRunning,
+            TimeoutMs: 7500);
+
+        var summary = await wf.ExecuteRunAsync(webSession, new ExecutionControl(), options, adapterOverride: recordingAdapter);
+        Assert.Equal(TestRunStatus.Completed, summary.FinalStatus);
+        Assert.Equal(TestRunOutcome.Pass, summary.FinalOutcome);
+        Assert.Equal("https://example.local/app", recordingAdapter.LastConnection?.HostIdentifier);
+        Assert.Equal("firefox", recordingAdapter.LastConnection?.Properties?["browser"]);
+        Assert.Equal("false", recordingAdapter.LastConnection?.Properties?["headless"]);
+        Assert.Equal("http://127.0.0.1:9222", recordingAdapter.LastConnection?.Properties?["cdpUrl"]);
+        Assert.Equal("7500", recordingAdapter.LastConnection?.Properties?["timeoutMs"]);
+        Assert.Equal("https://example.local/app", recordingAdapter.LastApplication?.ExecutablePath);
+        Assert.Equal(Tcs.Adapters.Abstractions.PreparationMode.AlreadyRunning, recordingAdapter.LastPreparationMode);
+
+        // Windows real adapter is not registered yet (M5 pending) -> clear NotSupportedException
+        var winConfig = wf.CreateQuickConfiguration(project.Id, "Win Config", "WinApp", "1.0.0", "PC", AdapterType.Windows);
+        var winSession = wf.CreateDraftRun(project.Id, winConfig.Id, "Win Real Attempt", FailureContinuationPolicy.Stop, "tester", [atc.Id]);
+        winSession = wf.ValidateDraftRun(winSession);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            wf.ExecuteRunAsync(winSession, new ExecutionControl(), new Tcs.Application.Workspace.ExecutionOptions(UseRealAdapter: true)));
+    }
+
+    [Fact]
+    public async Task LivePlaywrightWebWorkflow_ExecutesAgainstLocalHtmlPage_AndCapturesVerifiedScreenshot()
+    {
+        var browserExe = FindSystemChromeOrEdge();
+        if (browserExe is null)
+        {
+            // No local Chrome/Edge binary found on this host; skip live browser check gracefully.
+            return;
+        }
+
+        var htmlPath = Path.Combine(_tempDir, "test-page.html");
+        File.WriteAllText(htmlPath, """
+            <!DOCTYPE html>
+            <html>
+            <body>
+              <input id="name-input" type="text" />
+              <button id="greet-btn" onclick="document.getElementById('greeting').innerText = 'Hello, ' + document.getElementById('name-input').value + '!';">Greet</button>
+              <div id="greeting">Waiting</div>
+            </body>
+            </html>
+            """);
+        var fileUrl = new Uri(htmlPath).AbsoluteUri;
+
+        using var context = TcsWorkspaceContext.Initialize(_tempDir);
+        var wf = context.WorkflowService;
+
+        var project = wf.CreateProject("PRJ-LIVE-WEB", "Live Web Smoke", null, "tester");
+        var template = wf.CreateDefaultTemplate(project.Id, "Default Template", "tester");
+        var doc = wf.CreateDocument(project.Id, "TCS-LIVE", "Live Web TCS", null, "tester");
+        var xlsxPath = CreateSyntheticWorkbook("live-web.xlsx");
+        var importResult = wf.ImportWorkbook(doc.Id, template.LatestRevisionId, xlsxPath, "tester");
+        var items = wf.ListItems(importResult.CreatedRevision!.Id);
+
+        var passAtc = wf.CreateAtcFromTcsItem(
+            importResult.CreatedRevision.Id,
+            items[0].Id,
+            "ATC-LIVE-PASS",
+            "Greet Operator",
+            "tester",
+            [
+                new AtcStepDefinition(Guid.NewGuid().ToString("N"), 1, "Type", "#name-input", "{\"value\":\"Operator\"}", null, 5000),
+                new AtcStepDefinition(Guid.NewGuid().ToString("N"), 2, "Click", "#greet-btn", null, null, 5000),
+                new AtcStepDefinition(Guid.NewGuid().ToString("N"), 3, "VerifyText", "#greeting", null, "Hello, Operator!", 5000),
+                new AtcStepDefinition(Guid.NewGuid().ToString("N"), 4, "CaptureEvidence", null, null, null, 5000)
+            ]);
+
+        var failAtc = wf.CreateAtcFromTcsItem(
+            importResult.CreatedRevision.Id,
+            items[1].Id,
+            "ATC-LIVE-FAIL",
+            "Mismatch Greeting",
+            "tester",
+            [
+                new AtcStepDefinition(Guid.NewGuid().ToString("N"), 1, "VerifyText", "#greeting", null, "Wrong Expected Text", 5000)
+            ]);
+
+        var config = wf.CreateQuickConfiguration(project.Id, "Live Chrome Config", "LocalHtml", "1.0.0", "Chrome", AdapterType.Web);
+        var options = new Tcs.Application.Workspace.ExecutionOptions(
+            UseRealAdapter: true,
+            TargetUrl: fileUrl,
+            Browser: "chromium",
+            Headless: true,
+            PreparationMode: Tcs.Adapters.Abstractions.PreparationMode.Automatic,
+            TimeoutMs: 10_000,
+            BrowserExecutablePath: browserExe);
+
+        // 1. Live PASS flow
+        var passSession = wf.ValidateDraftRun(wf.CreateDraftRun(project.Id, config.Id, "Live Pass", FailureContinuationPolicy.Continue, "tester", [passAtc.Id]));
+        var passSummary = await wf.ExecuteRunAsync(passSession, new ExecutionControl(), options);
+        Assert.Equal(TestRunStatus.Completed, passSummary.FinalStatus);
+        Assert.Equal(TestRunOutcome.Pass, passSummary.FinalOutcome);
+
+        // 2. Live FAIL flow -> verifies genuine mismatch + automatic failure PNG screenshot evidence
+        var failSession = wf.ValidateDraftRun(wf.CreateDraftRun(project.Id, config.Id, "Live Fail", FailureContinuationPolicy.Continue, "tester", [failAtc.Id]));
+        var failSummary = await wf.ExecuteRunAsync(failSession, new ExecutionControl(), options);
+        Assert.Equal(TestRunStatus.Completed, failSummary.FinalStatus);
+        Assert.Equal(TestRunOutcome.Fail, failSummary.FinalOutcome);
+
+        var trace = wf.GetTestRunTrace(failSummary.TestRunId);
+        Assert.NotNull(trace);
+        var evidence = trace!.Attempts[0].Evidence;
+        Assert.NotEmpty(evidence);
+        Assert.True(wf.VerifyEvidenceIntegrity(evidence[0].RelativeFilePath, evidence[0].FileHash));
+        var pngBytes = wf.ReadEvidenceBytes(evidence[0].RelativeFilePath);
+        Assert.True(pngBytes.Length > 8 && pngBytes[0] == 0x89 && pngBytes[1] == 0x50 && pngBytes[2] == 0x4E && pngBytes[3] == 0x47);
+    }
+
+    private static string? FindSystemChromeOrEdge()
+    {
+        var candidates = new[]
+        {
+            "/usr/bin/google-chrome",
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+            @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+        };
+
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private sealed class RecordingWebAdapter : Tcs.Adapters.Abstractions.ITestTargetAdapter
+    {
+        public Tcs.Adapters.Abstractions.ConnectionInfo? LastConnection { get; private set; }
+        public Tcs.Adapters.Abstractions.ApplicationInfo? LastApplication { get; private set; }
+        public Tcs.Adapters.Abstractions.PreparationMode? LastPreparationMode { get; private set; }
+
+        public Task<Tcs.Adapters.Abstractions.ConnectResult> ConnectAsync(Tcs.Adapters.Abstractions.ConnectionInfo connectionInfo, System.Threading.CancellationToken cancellationToken = default)
+        {
+            LastConnection = connectionInfo;
+            return Task.FromResult(new Tcs.Adapters.Abstractions.ConnectResult(true, "recording-web"));
+        }
+
+        public Task<Tcs.Adapters.Abstractions.CapabilitySet> GetCapabilitiesAsync(System.Threading.CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Tcs.Adapters.Abstractions.CapabilitySet(
+                Tcs.Adapters.Abstractions.AdapterKind.Web,
+                new HashSet<Tcs.Adapters.Abstractions.ActionType>(Enum.GetValues<Tcs.Adapters.Abstractions.ActionType>()),
+                true,
+                true));
+
+        public Task<Tcs.Adapters.Abstractions.PrepareResult> PrepareApplicationAsync(Tcs.Adapters.Abstractions.PreparationMode mode, Tcs.Adapters.Abstractions.ApplicationInfo applicationInfo, System.Threading.CancellationToken cancellationToken = default)
+        {
+            LastPreparationMode = mode;
+            LastApplication = applicationInfo;
+            return Task.FromResult(new Tcs.Adapters.Abstractions.PrepareResult(true));
+        }
+
+        public Task<Tcs.Adapters.Abstractions.IdentificationResult> IdentifyObjectAsync(string targetLocator, string identificationMethod, System.Threading.CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Tcs.Adapters.Abstractions.IdentificationResult(
+                Tcs.Adapters.Abstractions.IdentificationOutcome.Found,
+                new Tcs.Adapters.Abstractions.ObjectRef("el-1")));
+
+        public Task<Tcs.Adapters.Abstractions.StepExecutionResult> ExecuteStepAsync(
+            Tcs.Adapters.Abstractions.ActionType actionType,
+            Tcs.Adapters.Abstractions.ObjectRef? objectRef,
+            IReadOnlyDictionary<string, string>? parameters,
+            string? expectedResult,
+            TimeSpan timeout,
+            System.Threading.CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Tcs.Adapters.Abstractions.StepExecutionResult(
+                Tcs.Adapters.Abstractions.StepOutcome.Match,
+                true,
+                10,
+                "OK"));
+
+        public Task<Tcs.Adapters.Abstractions.EvidenceCaptureResult> CaptureEvidenceAsync(Tcs.Adapters.Abstractions.EvidenceType evidenceType, System.Threading.CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Tcs.Adapters.Abstractions.EvidenceCaptureResult(false));
+
+        public Task<Tcs.Adapters.Abstractions.HealthStatus> CheckHealthAsync(System.Threading.CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Tcs.Adapters.Abstractions.HealthStatus(true));
+
+        public void RequestCancel() { }
+
+        public Task DisconnectAsync(System.Threading.CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     private string CreateSyntheticWorkbook(string fileName)
     {
         var path = Path.Combine(_tempDir, fileName);

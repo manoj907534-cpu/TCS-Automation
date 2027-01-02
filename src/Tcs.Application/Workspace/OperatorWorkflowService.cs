@@ -27,9 +27,20 @@ public sealed record PreparedRunSession(
     TestRunStatus CurrentStatus,
     IReadOnlyList<ValidationFinding> Findings);
 
+public sealed record ExecutionOptions(
+    bool UseRealAdapter = false,
+    string? TargetUrl = null,
+    string Browser = "chromium",
+    bool Headless = true,
+    string? CdpEndpointUrl = null,
+    PreparationMode? PreparationMode = null,
+    int TimeoutMs = 10_000,
+    bool SimulateFailureOnFirstStep = false,
+    string? BrowserExecutablePath = null);
+
 /// <summary>
 /// Coordinates the primary M8 operator workflow over existing Core and Application services
-/// without exposing SQLite, Dapper, or state-machine transition rules to the WPF layer.
+/// without exposing SQLite, Dapper, Playwright, or state-machine transition rules to the WPF layer.
 /// </summary>
 public sealed class OperatorWorkflowService
 {
@@ -44,6 +55,7 @@ public sealed class OperatorWorkflowService
     private readonly TcsImportService _importService;
     private readonly TestExecutionEngine _executionEngine;
     private readonly IEvidenceStore _evidenceStore;
+    private readonly Func<AdapterType, ITestTargetAdapter?>? _adapterFactory;
 
     public OperatorWorkflowService(
         IOperatorWorkspaceStore workspaceStore,
@@ -51,7 +63,8 @@ public sealed class OperatorWorkflowService
         ITestConfigurationStore configurationStore,
         TcsImportService importService,
         TestExecutionEngine executionEngine,
-        IEvidenceStore evidenceStore)
+        IEvidenceStore evidenceStore,
+        Func<AdapterType, ITestTargetAdapter?>? adapterFactory = null)
     {
         _workspaceStore = workspaceStore ?? throw new ArgumentNullException(nameof(workspaceStore));
         _importStore = importStore ?? throw new ArgumentNullException(nameof(importStore));
@@ -59,6 +72,33 @@ public sealed class OperatorWorkflowService
         _importService = importService ?? throw new ArgumentNullException(nameof(importService));
         _executionEngine = executionEngine ?? throw new ArgumentNullException(nameof(executionEngine));
         _evidenceStore = evidenceStore ?? throw new ArgumentNullException(nameof(evidenceStore));
+        _adapterFactory = adapterFactory;
+    }
+
+    public bool HasRealAdapter(AdapterType adapterType)
+    {
+        if (_adapterFactory is null)
+        {
+            return false;
+        }
+
+        // Only probe known wired adapters without leaking resources.
+        var adapter = _adapterFactory(adapterType);
+        if (adapter is null)
+        {
+            return false;
+        }
+
+        if (adapter is IDisposable d)
+        {
+            d.Dispose();
+        }
+        else if (adapter is IAsyncDisposable ad)
+        {
+            ad.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        return true;
     }
 
     public IReadOnlyList<ProjectSummary> ListProjects() => _workspaceStore.ListProjects();
@@ -328,68 +368,153 @@ public sealed class OperatorWorkflowService
         return session with { CurrentStatus = nextStatus, Findings = findings };
     }
 
-    public async Task<TestRunExecutionSummary> ExecuteWithMockAdapterAsync(
+    public Task<TestRunExecutionSummary> ExecuteWithMockAdapterAsync(
         PreparedRunSession session,
         ExecutionControl control,
         CancellationToken cancellationToken = default,
         Action<TestRunStatus>? onStatusChanged = null,
         Action<string>? onLog = null,
         ITestTargetAdapter? adapterOverride = null,
-        bool simulateFailureOnFirstStep = false)
+        bool simulateFailureOnFirstStep = false) =>
+        ExecuteRunAsync(
+            session,
+            control,
+            new ExecutionOptions(UseRealAdapter: false, SimulateFailureOnFirstStep: simulateFailureOnFirstStep),
+            cancellationToken,
+            onStatusChanged,
+            onLog,
+            adapterOverride);
+
+    public async Task<TestRunExecutionSummary> ExecuteRunAsync(
+        PreparedRunSession session,
+        ExecutionControl control,
+        ExecutionOptions? options = null,
+        CancellationToken cancellationToken = default,
+        Action<TestRunStatus>? onStatusChanged = null,
+        Action<string>? onLog = null,
+        ITestTargetAdapter? adapterOverride = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(control);
 
-        var adapter = adapterOverride ?? CreateConfiguredMockAdapter(session.PreparationData, simulateFailureOnFirstStep);
-        var adapterKind = session.PreparationData.AdapterType switch
+        var opts = options ?? new ExecutionOptions();
+        var ownsAdapter = adapterOverride is null;
+        ITestTargetAdapter adapter;
+
+        if (adapterOverride is not null)
         {
-            AdapterType.Windows => AdapterKind.Windows,
-            AdapterType.EmbeddedLinuxQt => AdapterKind.EmbeddedLinuxQt,
-            AdapterType.Web => AdapterKind.Web,
-            _ => throw new ArgumentOutOfRangeException(nameof(session.PreparationData.AdapterType))
-        };
+            adapter = adapterOverride;
+        }
+        else if (opts.UseRealAdapter)
+        {
+            adapter = _adapterFactory?.Invoke(session.PreparationData.AdapterType)
+                ?? throw new NotSupportedException(
+                    $"No real adapter is registered yet for '{session.PreparationData.AdapterType}'. Use Mock mode or implement the adapter first.");
+        }
+        else
+        {
+            adapter = CreateConfiguredMockAdapter(session.PreparationData, opts.SimulateFailureOnFirstStep);
+        }
 
-        var connectionInfo = new ConnectionInfo(
-            HostIdentifier: "local-mock",
-            NetworkIdentifier: adapterKind.ToString(),
-            Properties: new Dictionary<string, string>());
-
-        var appInfo = new ApplicationInfo(
-            session.PreparationData.ConfigurationSnapshot.ApplicationName,
-            session.PreparationData.ConfigurationSnapshot.ApplicationVersion);
-
-        onLog?.Invoke($"Starting Test Run '{session.PreparationData.RunName}' ({session.PreparationData.AdapterType}).");
-
-        var summary = await _executionEngine.ExecuteAsync(
-            session.PreparationData,
-            adapter,
-            connectionInfo,
-            appInfo,
-            adapterKind == AdapterKind.EmbeddedLinuxQt ? PreparationMode.AlreadyRunning : PreparationMode.Automatic,
-            mappingLookup: (step, atc) =>
+        try
+        {
+            var adapterKind = session.PreparationData.AdapterType switch
             {
-                var logicalKey = string.IsNullOrWhiteSpace(step.TargetReference)
-                    ? $"control-{step.StepSequence}"
-                    : step.TargetReference;
+                AdapterType.Windows => AdapterKind.Windows,
+                AdapterType.EmbeddedLinuxQt => AdapterKind.EmbeddedLinuxQt,
+                AdapterType.Web => AdapterKind.Web,
+                _ => throw new ArgumentOutOfRangeException(nameof(session.PreparationData.AdapterType))
+            };
 
-                return _workspaceStore.EnsureStrongObjectMapping(
-                    session.PreparationData.ProjectId,
-                    atc.AtcKey,
-                    logicalKey,
-                    session.PreparationData.AdapterType,
-                    logicalKey,
-                    "UIA3");
-            },
-            control: control,
-            cancellationToken: cancellationToken,
-            onStatusChanged: status =>
+            var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string? hostIdentifier;
+            string? appExecutable;
+
+            if (opts.UseRealAdapter && adapterKind == AdapterKind.Web)
             {
-                onLog?.Invoke($"Run status → {status}");
-                onStatusChanged?.Invoke(status);
-            }).ConfigureAwait(false);
+                hostIdentifier = string.IsNullOrWhiteSpace(opts.TargetUrl) ? null : opts.TargetUrl.Trim();
+                appExecutable = hostIdentifier;
+                props["browser"] = string.IsNullOrWhiteSpace(opts.Browser) ? "chromium" : opts.Browser.Trim();
+                props["headless"] = opts.Headless ? "true" : "false";
+                props["timeoutMs"] = Math.Max(500, opts.TimeoutMs).ToString();
+                if (!string.IsNullOrWhiteSpace(opts.CdpEndpointUrl))
+                {
+                    props["cdpUrl"] = opts.CdpEndpointUrl.Trim();
+                }
 
-        onLog?.Invoke($"Completed with status {summary.FinalStatus}, outcome {summary.FinalOutcome} ({summary.Attempts.Count} attempt(s)).");
-        return summary;
+                if (!string.IsNullOrWhiteSpace(opts.BrowserExecutablePath))
+                {
+                    props["executablePath"] = opts.BrowserExecutablePath.Trim();
+                }
+            }
+            else
+            {
+                hostIdentifier = "local-mock";
+                appExecutable = session.PreparationData.ConfigurationSnapshot.ApplicationVersion;
+            }
+
+            var connectionInfo = new ConnectionInfo(
+                HostIdentifier: hostIdentifier,
+                NetworkIdentifier: adapterKind.ToString(),
+                Properties: props);
+
+            var appInfo = new ApplicationInfo(
+                session.PreparationData.ConfigurationSnapshot.ApplicationName,
+                appExecutable);
+
+            var preparationMode = opts.PreparationMode ??
+                (adapterKind == AdapterKind.EmbeddedLinuxQt ? PreparationMode.AlreadyRunning : PreparationMode.Automatic);
+
+            var modeLabel = opts.UseRealAdapter ? "REAL" : "MOCK";
+            var idMethod = adapterKind == AdapterKind.Web ? "CSS" : "UIA3";
+
+            onLog?.Invoke($"Starting Test Run '{session.PreparationData.RunName}' ({session.PreparationData.AdapterType}, {modeLabel} adapter, {preparationMode}).");
+
+            var summary = await _executionEngine.ExecuteAsync(
+                session.PreparationData,
+                adapter,
+                connectionInfo,
+                appInfo,
+                preparationMode,
+                mappingLookup: (step, atc) =>
+                {
+                    var logicalKey = string.IsNullOrWhiteSpace(step.TargetReference)
+                        ? $"control-{step.StepSequence}"
+                        : step.TargetReference;
+
+                    return _workspaceStore.EnsureStrongObjectMapping(
+                        session.PreparationData.ProjectId,
+                        atc.AtcKey,
+                        logicalKey,
+                        session.PreparationData.AdapterType,
+                        logicalKey,
+                        idMethod);
+                },
+                control: control,
+                cancellationToken: cancellationToken,
+                onStatusChanged: status =>
+                {
+                    onLog?.Invoke($"Run status → {status}");
+                    onStatusChanged?.Invoke(status);
+                }).ConfigureAwait(false);
+
+            onLog?.Invoke($"Completed with status {summary.FinalStatus}, outcome {summary.FinalOutcome} ({summary.Attempts.Count} attempt(s)).");
+            return summary;
+        }
+        finally
+        {
+            if (ownsAdapter)
+            {
+                if (adapter is IAsyncDisposable asyncDisposable)
+                {
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                }
+                else if (adapter is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
+            }
+        }
     }
 
     public IReadOnlyList<TestRunSummary> ListTestRuns(string projectId) =>

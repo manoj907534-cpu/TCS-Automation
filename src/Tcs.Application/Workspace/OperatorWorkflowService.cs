@@ -36,7 +36,11 @@ public sealed record ExecutionOptions(
     PreparationMode? PreparationMode = null,
     int TimeoutMs = 10_000,
     bool SimulateFailureOnFirstStep = false,
-    string? BrowserExecutablePath = null);
+    string? BrowserExecutablePath = null,
+    string? WindowsExecutablePath = null,
+    string? WindowsArguments = null,
+    string? WindowsProcessName = null,
+    string? WindowsWindowTitle = null);
 
 /// <summary>
 /// Coordinates the primary M8 operator workflow over existing Core and Application services
@@ -447,6 +451,35 @@ public sealed class OperatorWorkflowService
                     props["executablePath"] = opts.BrowserExecutablePath.Trim();
                 }
             }
+            else if (opts.UseRealAdapter && adapterKind == AdapterKind.Windows)
+            {
+                var exePath = !string.IsNullOrWhiteSpace(opts.WindowsExecutablePath)
+                    ? opts.WindowsExecutablePath.Trim()
+                    : null;
+                hostIdentifier = exePath ?? (string.IsNullOrWhiteSpace(opts.WindowsWindowTitle) ? null : opts.WindowsWindowTitle.Trim());
+                appExecutable = exePath;
+                props["timeoutMs"] = Math.Max(500, opts.TimeoutMs).ToString();
+
+                if (exePath is not null)
+                {
+                    props["executablePath"] = exePath;
+                }
+
+                if (!string.IsNullOrWhiteSpace(opts.WindowsArguments))
+                {
+                    props["arguments"] = opts.WindowsArguments.Trim();
+                }
+
+                if (!string.IsNullOrWhiteSpace(opts.WindowsProcessName))
+                {
+                    props["processName"] = opts.WindowsProcessName.Trim();
+                }
+
+                if (!string.IsNullOrWhiteSpace(opts.WindowsWindowTitle))
+                {
+                    props["windowTitle"] = opts.WindowsWindowTitle.Trim();
+                }
+            }
             else
             {
                 hostIdentifier = "local-mock";
@@ -460,7 +493,10 @@ public sealed class OperatorWorkflowService
 
             var appInfo = new ApplicationInfo(
                 session.PreparationData.ConfigurationSnapshot.ApplicationName,
-                appExecutable);
+                appExecutable,
+                opts.UseRealAdapter && adapterKind == AdapterKind.Windows && !string.IsNullOrWhiteSpace(opts.WindowsArguments)
+                    ? opts.WindowsArguments.Trim()
+                    : null);
 
             var preparationMode = opts.PreparationMode ??
                 (adapterKind == AdapterKind.EmbeddedLinuxQt ? PreparationMode.AlreadyRunning : PreparationMode.Automatic);

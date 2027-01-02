@@ -225,6 +225,83 @@ public sealed class OperatorWorkflowAndThemeTests : IDisposable
     }
 
     [Fact]
+    public void MainWindowBindings_DoNotUseTwoWayOnReadOnlyMainViewModelProperties()
+    {
+        var repoRoot = FindRepoRoot();
+        var mainWindowPath = Path.Combine(repoRoot, "src", "Tcs.Ui", "MainWindow.xaml");
+        var viewModelPath = Path.Combine(repoRoot, "src", "Tcs.Ui", "ViewModels", "MainViewModel.cs");
+
+        var doc = XDocument.Load(mainWindowPath);
+        var vmSource = File.ReadAllText(viewModelPath);
+
+        var propertyWritability = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (Match match in Regex.Matches(vmSource, @"public\s+[\w<>\?\s\[\]]+\s+([A-Za-z0-9_]+)\s*=>"))
+        {
+            propertyWritability[match.Groups[1].Value] = false;
+        }
+
+        foreach (Match match in Regex.Matches(vmSource, @"public\s+[\w<>\?\s\[\]]+\s+([A-Za-z0-9_]+)\s*\{([^}]*)\}", RegexOptions.Singleline))
+        {
+            var propName = match.Groups[1].Value;
+            var body = match.Groups[2].Value;
+            var hasPublicSetter = Regex.IsMatch(body, @"(?<!private\s)(?<!protected\s)(?<!internal\s)\bset\b");
+            propertyWritability[propName] = hasPublicSetter;
+        }
+
+        var twoWayDefaults = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
+        {
+            ["TextBox"] = ["Text"],
+            ["CheckBox"] = ["IsChecked"],
+            ["RadioButton"] = ["IsChecked"],
+            ["ComboBox"] = ["SelectedItem", "SelectedIndex", "SelectedValue", "Text"],
+            ["ListBox"] = ["SelectedItem", "SelectedIndex", "SelectedValue"],
+            ["DataGrid"] = ["SelectedItem", "SelectedIndex", "SelectedValue"],
+            ["TabControl"] = ["SelectedItem", "SelectedIndex", "SelectedValue"]
+        };
+
+        var bindingRegex = new Regex(@"^\{Binding\s+([^}]+)\}$");
+        var violations = new List<string>();
+
+        foreach (var element in doc.Descendants())
+        {
+            if (!twoWayDefaults.TryGetValue(element.Name.LocalName, out var attrs))
+            {
+                continue;
+            }
+
+            foreach (var attr in element.Attributes())
+            {
+                if (!attrs.Contains(attr.Name.LocalName))
+                {
+                    continue;
+                }
+
+                var m = bindingRegex.Match(attr.Value.Trim());
+                if (!m.Success)
+                {
+                    continue;
+                }
+
+                var expr = m.Groups[1].Value;
+                if (expr.Contains("Mode=OneWay", StringComparison.Ordinal) ||
+                    expr.Contains("Mode=OneTime", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var propName = expr.Split(',')[0].Trim();
+                if (propertyWritability.TryGetValue(propName, out var writable) && !writable)
+                {
+                    violations.Add($"<{element.Name.LocalName} {attr.Name.LocalName}=\"{attr.Value}\"> targets read-only property '{propName}'.");
+                }
+            }
+        }
+
+        Assert.True(violations.Count == 0,
+            "TwoWay WPF binding(s) targeting read-only MainViewModel property:\n" + string.Join("\n", violations));
+    }
+
+    [Fact]
     public async Task WebExecutionWiring_PassesOptionsToAdapter_AndRejectsUnregisteredWindowsRealAdapter()
     {
         using var context = TcsWorkspaceContext.Initialize(_tempDir);

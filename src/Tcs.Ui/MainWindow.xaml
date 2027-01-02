@@ -706,7 +706,7 @@
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding EvidenceIntegrityStatus}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
                                             </DockPanel>
-                                            <TextBox Text="{Binding EvidencePreviewText}"
+                                            <TextBox Text="{Binding EvidencePreviewText, Mode=OneWay}"
                                                      IsReadOnly="True"
                                                      Height="56"
                                                      TextWrapping="Wrap"

@@ -16,8 +16,8 @@
 | M2 | Domain & State Machine | **PASS** | `c7efd4e` | `Tcs.Core.Tests`: 9/9 passed | Technology-independent enums, `StateTransitionException`, `TestRunStateRules` (v0.5), and `TestRun`/`ExecutionAttempt`/`StepResult` enforcing I-01–I-12. Issue #7 clarified (Attempt-boundary pause). |
 | M3 | Adapter Framework | **PASS** | `94b81e3`, `b642d6c` | `Tcs.Adapters.Tests`: 5/5 passed | `ITestTargetAdapter`, canonical 26-member `ActionType` (incl. `Navigate`), `MockTestTargetAdapter`, and `StepOutcomeMapper` (Contract Sec 6.2/7; unverified `MATCH` fixed in #5). |
 | M4 | Test Execution Engine | **PASS** | `a19b428`, `b642d6c`, `41ea83d` | `Tcs.Execution.Tests`: 13/13 passed | `IExecutionStore`, `TestExecutionEngine`, `ExecutionControl`, `SqliteExecutionStore` (snapshots + SHA-256 hash + zero-dataset placeholder + CAS + re-execution). Issues #2, #3, #4, #7, #8 closed. |
-| M5 | Windows Adapter | **NOT STARTED** | — | — | **Next milestone (on Windows PC)** — implement `Tcs.Adapters.Windows` using FlaUI / UIA3 against a real Windows sample app to complete **Gate 2**. |
-| M5b | Web Adapter | **PASS** | `1e397cf`, `6105bf8`, `41ea83d` (+ end-to-end wiring) | `Tcs.Adapters.Web.Tests`: 20/20; `Tcs.UiWorkflow.Tests`: 5/5 (incl. live headless Chrome) | Isolated `Tcs.Adapters.Web` (`Microsoft.Playwright` `1.49.0`) wired at `Tcs.Infrastructure` composition root into `OperatorWorkflowService` & `Tcs.Ui` (`Use real adapter`, URL/browser/mode/headless/CDP options, optional `executablePath`), `002_AddWebAdapterType.sql` migration, live Chrome PASS/FAIL + PNG SHA-256 evidence verified, Issue #9 closed. |
+| M5 | Windows Adapter | **IN PROGRESS** | *(pending CI run)* | Built cleanly (0 warnings/errors, `-p:EnableWindowsTargeting=true`); `Tcs.Adapters.Windows.Tests` pending Windows runtime execution | Isolated `src/Tcs.Adapters.Windows` (`net8.0-windows`, `FlaUI.UIA3` `4.0.0`) registered in `TcsWorkspaceBootstrap` (`net8.0-windows` TFM of multi-targeted `Tcs.Infrastructure`), optional Windows options in `OperatorWorkflowService`, plus `test/Tcs.Adapters.Windows.SampleApp` and `test/Tcs.Adapters.Windows.Tests`. Run on Windows / `windows-latest` CI + complete `Tcs.Ui` visual smoke check to close **Gate 2**. |
+| M5b | Web Adapter | **PASS** | `1e397cf`, `6105bf8`, `41ea83d`, `1612048` | `Tcs.Adapters.Web.Tests`: 20/20; `Tcs.UiWorkflow.Tests`: 5/5 (incl. live headless Chrome) | Isolated `Tcs.Adapters.Web` (`Microsoft.Playwright` `1.49.0`) wired at `Tcs.Infrastructure` composition root into `OperatorWorkflowService` & `Tcs.Ui` (`Use real adapter`, URL/browser/mode/headless/CDP options, optional `executablePath`), `002_AddWebAdapterType.sql` migration, live Chrome PASS/FAIL + PNG SHA-256 evidence verified, Issue #9 closed. |
 | M6 | Evidence, Logs & Results | **PASS** | `1154887` | `Tcs.Evidence.Tests`: 4/4 passed | `IEvidenceStore`, `IEvidenceMetadataStore`, immutable SHA-256 `LocalFileEvidenceStore` (relative paths + traversal protection), `EvidenceRepository`, `ResultHistoryRepository`, `SensitiveValueMasker`, Serilog 4.2 rolling file logging, and safe failure screenshot capture wired into `TestExecutionEngine`. |
 | M7 | TCS Import & Configuration | **PASS** | `d167bd4` | `Tcs.Import.Tests`: 6/6 passed | `ClosedXML` `0.104.2` template-driven `.xlsx` parser, `TcsImportService`, `SqliteTcsImportStore`, `SqliteTestConfigurationStore`, independent per-document revisions, ATC/dataset traceability, and end-to-end preparation into `TestExecutionEngine`. Issue #1 closed. Final real-workbook column mapping can be loaded as a template JSON revision when supplied. |
 | M8 | Application UI | **PASS** | `f43298d`, `6e9ea3f`, `d3d9b12` | `Tcs.UiWorkflow.Tests`: 5/5 passed; WPF build green on `windows-latest` CI | Zero-dependency WPF + MVVM operator console (`Tcs.Ui`), `IOperatorWorkspaceStore`, `SqliteOperatorWorkspaceStore` (incl. `EnsureStrongObjectMapping`), `OperatorWorkflowService`, `TcsWorkspaceContext`, real Web execution controls alongside Mock mode, and live **Light / Dark / System** theme support (persisted `ui-settings.json` + DWM title-bar sync). Issue #6 closed. Perform visual smoke check when launching on Windows PC. |
@@ -25,14 +25,14 @@
 | M10 | End-to-End Integration | **NOT STARTED** | — | — | Full regression across import, config, execution, evidence, reporting, and restart recovery. |
 | M11 | Hardening & V1 Release | **NOT STARTED** | — | — | Packaging/installer, backup/restore verification, performance sanity checks, final docs. |
 
-**Current automated test total:** **79/79 passed** (`Tcs.Core.Tests`: 9, `Tcs.Data.Tests`: 17, `Tcs.Adapters.Tests`: 5, `Tcs.Adapters.Web.Tests`: 20, `Tcs.Execution.Tests`: 13, `Tcs.Evidence.Tests`: 4, `Tcs.Import.Tests`: 6, `Tcs.UiWorkflow.Tests`: 5), 0 warnings / 0 errors.
+**Current automated test total:** **80/80 passed on Linux (`net8.0`)** (`Tcs.Core.Tests`: 9, `Tcs.Data.Tests`: 17, `Tcs.Adapters.Tests`: 5, `Tcs.Adapters.Web.Tests`: 20, `Tcs.Execution.Tests`: 13, `Tcs.Evidence.Tests`: 4, `Tcs.Import.Tests`: 6, `Tcs.UiWorkflow.Tests`: 6), 0 warnings / 0 errors across all 19 projects (`-p:EnableWindowsTargeting=true`). `Tcs.Adapters.Windows.Tests` (`net8.0-windows`, 16 test cases incl. 3 live `SampleApp` UIA3 integration tests) is compiled and awaiting execution on Windows / `windows-latest` CI.
 
 ## 2. Release Gates
 
 | Gate | Requirement | Status |
 |---|---|---|
 | Gate 1 — Architecture Compliance | After M3: adapter boundary respected, Core technology-independent, state machine matches baseline | **PASS** |
-| Gate 2 — Functional MVP | After M6/M7: import → prepare → execute, results & evidence persist, mock + real adapter path | **IN PROGRESS** (import → prepare → execute + evidence persist + WPF UI + end-to-end Playwright Web adapter all PASS; real Windows adapter **M5** still remaining) |
+| Gate 2 — Functional MVP | After M6/M7: import → prepare → execute, results & evidence persist, mock + real adapter path | **IN PROGRESS** (`Tcs.Adapters.Windows` implemented & compile-verified; awaiting `Tcs.Adapters.Windows.Tests` execution on Windows / `windows-latest` CI and `Tcs.Ui` visual smoke check on Windows) |
 | Gate 3 — V1 Release | After M11: installer, regression suite, recovery checks, docs match implementation | **NOT STARTED** |
 
 ## 3. Recent GitHub Actions Runs (`main`)
@@ -50,11 +50,10 @@
 
 ## 4. Where to Start Next
 
-1. **M5 — Windows Adapter (next, on Windows PC):**
-   - Create `src/Tcs.Adapters.Windows` (`net8.0-windows`) using FlaUI / UIA3 implementing `ITestTargetAdapter`.
-   - Keep all FlaUI references isolated inside `Tcs.Adapters.Windows` (Core/Application must never reference FlaUI), and register it in `TcsWorkspaceBootstrap` alongside `PlaywrightWebAdapter`.
-   - Implement and verify launch/attach, object identification, required actions/verifications, timeouts, health check, reconnect where supported, screenshot evidence capture, and Adapter Contract error/fact translation.
-   - Visually smoke-test `Tcs.Ui` on Windows (including Light / Dark / System mode, title bar, and a live Web run) to complete **Gate 2**.
+1. **Complete M5 verification (on Windows PC / `windows-latest` CI):**
+   - Run `dotnet test test/Tcs.Adapters.Windows.Tests/Tcs.Adapters.Windows.Tests.csproj --configuration Release` on Windows (or push a branch/commit to trigger `windows-latest` GitHub Actions CI) to verify all contract tests and real `SampleApp` FlaUI / UIA3 integration tests (launch, attach, reconnect, actions, verifications, timeout, cancellation, PNG screenshot evidence, and `TestExecutionEngine` persistence).
+   - Launch `Tcs.Ui` on Windows to perform the visual smoke check (Light / Dark / System mode, DWM title bar sync, and a live Web run).
+   - Once both pass, mark **M5** and **Gate 2** as **PASS** in this file.
 2. **Then:** **M9** (once the embedded target interface is confirmed), **M10**, and **M11**.
 
 ## 5. Open Decisions & External Inputs Still Needed

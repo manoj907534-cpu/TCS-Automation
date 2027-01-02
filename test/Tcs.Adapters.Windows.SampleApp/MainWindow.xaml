@@ -1,0 +1,87 @@
+<Window x:Class="Tcs.Adapters.Windows.SampleApp.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TCS Sample App"
+        Width="480"
+        Height="420"
+        WindowStartupLocation="CenterScreen">
+    <StackPanel Margin="16">
+        <TextBlock Text="TCS Automation Windows Sample Target"
+                   FontSize="16"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,12" />
+
+        <TextBlock Text="Name" Margin="0,0,0,4" />
+        <TextBox x:Name="NameInput"
+                 AutomationProperties.AutomationId="input_name"
+                 Margin="0,0,0,8" />
+
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="GreetButton"
+                    AutomationProperties.AutomationId="btn_greet"
+                    Content="Greet"
+                    Width="100"
+                    Click="GreetButton_Click" />
+            <Button x:Name="DisabledButton"
+                    AutomationProperties.AutomationId="btn_disabled"
+                    Content="Disabled"
+                    Width="100"
+                    Margin="8,0,0,0"
+                    IsEnabled="False" />
+        </StackPanel>
+
+        <TextBlock x:Name="StatusLabel"
+                   AutomationProperties.AutomationId="lbl_status"
+                   Text="Ready"
+                   Margin="0,0,0,10" />
+
+        <CheckBox x:Name="AgreeCheckBox"
+                  AutomationProperties.AutomationId="chk_agree"
+                  Content="Accept terms"
+                  Checked="AgreeCheckBox_Changed"
+                  Unchecked="AgreeCheckBox_Changed"
+                  Margin="0,0,0,4" />
+        <TextBlock x:Name="AgreeLabel"
+                   AutomationProperties.AutomationId="lbl_agree"
+                   Text="Not agreed"
+                   Margin="0,0,0,10" />
+
+        <TextBlock Text="Option" Margin="0,0,0,4" />
+        <ComboBox x:Name="OptionComboBox"
+                  AutomationProperties.AutomationId="cmb_option"
+                  SelectionChanged="OptionComboBox_SelectionChanged"
+                  Margin="0,0,0,4">
+            <ComboBoxItem Content="Alpha" />
+            <ComboBoxItem Content="Beta" />
+            <ComboBoxItem Content="Gamma" />
+        </ComboBox>
+        <TextBlock x:Name="OptionLabel"
+                   AutomationProperties.AutomationId="lbl_option"
+                   Text="None"
+                   Margin="0,0,0,10" />
+
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="DelayedButton"
+                    AutomationProperties.AutomationId="btn_delayed"
+                    Content="Reveal Later"
+                    Width="110"
+                    Click="DelayedButton_Click" />
+            <TextBlock x:Name="DelayedLabel"
+                       AutomationProperties.AutomationId="lbl_delayed"
+                       Text="Revealed!"
+                       VerticalAlignment="Center"
+                       Margin="12,0,0,0"
+                       Visibility="Collapsed" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal">
+            <Button Content="DuplicateAction"
+                    AutomationProperties.Name="DuplicateAction"
+                    Width="120" />
+            <Button Content="DuplicateAction"
+                    AutomationProperties.Name="DuplicateAction"
+                    Width="120"
+                    Margin="8,0,0,0" />
+        </StackPanel>
+    </StackPanel>
+</Window>

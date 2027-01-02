@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using Serilog;
 using Tcs.Adapters.Web;
+#if NET8_0_WINDOWS
+using Tcs.Adapters.Windows;
+#endif
 using Tcs.Application.Execution;
 using Tcs.Application.Import;
 using Tcs.Application.Workspace;
@@ -15,7 +18,7 @@ namespace Tcs.Infrastructure.Composition;
 
 /// <summary>
 /// Single composition root for the desktop application so Tcs.Ui stays decoupled from
-/// SQLite, Dapper, ClosedXML, Serilog, Playwright, and filesystem evidence internals.
+/// SQLite, Dapper, ClosedXML, Serilog, Playwright, FlaUI/UIA3, and filesystem evidence internals.
 /// </summary>
 public sealed class TcsWorkspaceContext : IDisposable
 {
@@ -106,6 +109,9 @@ public sealed class TcsWorkspaceContext : IDisposable
             adapterFactory: adapterType => adapterType switch
             {
                 AdapterType.Web => new PlaywrightWebAdapter(),
+#if NET8_0_WINDOWS
+                AdapterType.Windows => new WindowsUia3Adapter(),
+#endif
                 _ => null
             });
 

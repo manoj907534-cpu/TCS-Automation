@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0;net8.0-windows</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -13,6 +13,10 @@
     <ProjectReference Include="..\Tcs.Adapters.Web\Tcs.Adapters.Web.csproj" />
     <ProjectReference Include="..\Tcs.Data\Tcs.Data.csproj" />
     <ProjectReference Include="..\Tcs.Evidence\Tcs.Evidence.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+    <ProjectReference Include="..\Tcs.Adapters.Windows\Tcs.Adapters.Windows.csproj" />
   </ItemGroup>
 
   <ItemGroup>
